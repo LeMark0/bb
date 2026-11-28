@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { captureFirstPartyProviderDeclarations } from "@bb/agent-runtime/test";
-import { getLatestThreadSequence, getThread, listEvents } from "@bb/db";
+import { getLatestThreadSequence, getThread } from "@bb/db";
+import { listEvents } from "@bb/db/testing";
 import { turnRequestEventDataSchema, turnScope } from "@bb/domain";
 import { threadResponseSchema } from "@bb/server-contract";
 import { buildPluginProviderRegistration } from "../../../src/services/providers/plugin-provider-registration.js";
@@ -162,6 +163,7 @@ async function withTasksAndCodex(
         hasUncommittedChanges: false,
         operation: { kind: "none" },
         originDefaultBranch: null,
+        defaultWorktreeBaseBranch: null,
       },
     });
     const { project } = seedProjectWithSource(server.deps, {

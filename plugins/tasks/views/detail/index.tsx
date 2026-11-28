@@ -269,8 +269,11 @@ function TaskDetail({ task }: { task: Task }) {
   );
   const refreshPullRequests = pullRequests.refresh;
   useEffect(() => {
-    window.addEventListener("focus", refreshPullRequests);
-    return () => window.removeEventListener("focus", refreshPullRequests);
+    const onFocus = () => {
+      void refreshPullRequests();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, [refreshPullRequests]);
 
   const updateTask = async (
@@ -466,7 +469,9 @@ function TaskDetail({ task }: { task: Task }) {
             attachments={taskAttachments}
             loadFailed={!attachments.isLoading && attachments.error !== null}
             appliedSettlements={attachments.appliedSettlements}
-            onRetry={attachments.refresh}
+            onRetry={() => {
+              void attachments.refresh();
+            }}
             onUpload={uploadPickedFiles}
             onRemove={async (attachment) => {
               const result = await rpc.call("deleteAttachment", {
@@ -501,7 +506,7 @@ function TaskDetail({ task }: { task: Task }) {
                     taskId: task.id,
                     threadId: thread.threadId,
                   });
-                  threads.refresh();
+                  void threads.refresh();
                 }}
                 onDetach={async (thread) => {
                   await delegationRpc.call("taskThreadsDetach", {

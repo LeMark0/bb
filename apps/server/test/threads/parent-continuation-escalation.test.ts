@@ -1,11 +1,11 @@
 import {
   getThread,
-  listEvents,
   listQueuedThreadMessages,
   markThreadDeleted,
   threads,
   updateThread,
 } from "@bb/db";
+import { listEvents } from "@bb/db/testing";
 import { eq } from "drizzle-orm";
 import type { EnvironmentRow } from "@bb/db";
 import type { HostDaemonCommand } from "@bb/host-daemon-contract";
@@ -694,7 +694,7 @@ describe("approval escalation for a parent's continuation through provisioning",
           senderThreadId: parent.id,
           thread: child,
         }),
-      ).resolves.toBe(true);
+      ).resolves.toEqual({ messageSequence: expect.any(Number) });
 
       expect(
         readThreadProvisionContext(harness.db, child.id)?.request,

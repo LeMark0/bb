@@ -3,11 +3,11 @@ import {
   listStoredProjectPromptHistoryRows,
   listStoredThreadPromptHistoryRows,
   getThread,
-  listEvents,
   listHeldProgressQueuedThreadMessages,
   listQueuedThreadMessages,
   updateQueuedThreadMessage,
 } from "@bb/db";
+import { listEvents } from "@bb/db/testing";
 import {
   createStandaloneBuiltinCompactCommandInput,
   turnRequestEventDataSchema,
@@ -233,7 +233,11 @@ describe("held progress updates", () => {
         senderThreadId: first.id,
       });
 
-      expect(response).toEqual({ ok: true, delivery: "sent" });
+      expect(response).toEqual({
+        ok: true,
+        delivery: "sent",
+        messageSequence: expect.any(Number),
+      });
       const [turn, ...others] = turnRequestsAfter(
         harness,
         parent.id,
@@ -405,7 +409,11 @@ describe("held progress updates", () => {
         progress: true,
       });
 
-      expect(fromStranger).toEqual({ ok: true, delivery: "sent" });
+      expect(fromStranger).toEqual({
+        ok: true,
+        delivery: "sent",
+        messageSequence: expect.any(Number),
+      });
       expect(withoutSender).toMatchObject({ ok: true });
       expect(
         listQueuedThreadMessages(harness.db, parent.id).map(

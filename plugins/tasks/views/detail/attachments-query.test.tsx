@@ -65,7 +65,9 @@ function renderWithQuery() {
         attachments={query.data}
         loadFailed={!query.isLoading && query.error !== null}
         appliedSettlements={query.appliedSettlements}
-        onRetry={query.refresh}
+        onRetry={() => {
+          void query.refresh();
+        }}
         onUpload={async () => {
           await query.refresh();
           return [uploaded.id];

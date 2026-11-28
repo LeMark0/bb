@@ -119,8 +119,8 @@ export function useListTasks(
   const { refresh: refreshOpen } = open;
   const { refresh: refreshClosed } = closed;
   const refreshOpenFirst = useCallback(() => {
-    refreshOpen();
-    refreshClosed();
+    void refreshOpen();
+    void refreshClosed();
   }, [refreshOpen, refreshClosed]);
   return {
     data: current ?? (isLoading ? previous : undefined),

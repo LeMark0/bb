@@ -83,9 +83,9 @@ export function useBoard(projectId: string) {
     data,
     error: tasks.error,
     refresh: () => {
-      tasks.refresh();
-      labels.refresh();
-      cards.refresh();
+      void tasks.refresh();
+      void labels.refresh();
+      void cards.refresh();
     },
   };
 }

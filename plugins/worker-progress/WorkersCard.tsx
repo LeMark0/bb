@@ -31,6 +31,7 @@ import {
   type PlanStepStatusPhrase,
 } from "@bb/thread-view";
 import { cn } from "@bb/shared-ui/lib/utils";
+import { observeSharedResize } from "@bb/shared-ui/lib/shared-resize-observer";
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
 import { useNow, useNowMinute } from "./use-workers.js";
 import {
@@ -498,15 +499,19 @@ function useRowsBelow(
     };
     measure();
     container.addEventListener("scroll", measure, { passive: true });
-    const resize =
-      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    resize?.observe(container);
     const content = container.firstElementChild;
-    if (content !== null) resize?.observe(content);
+    const unobserve = observeSharedResize(
+      content === null ? container : [container, content],
+      {
+        read: () => measureRowsBelow(container, footerRef.current),
+        write: (next) =>
+          setBelow((current) => (sameStates(current, next) ? current : next)),
+      },
+    );
     return () => {
       cancelAnimationFrame(frame);
       container.removeEventListener("scroll", measure);
-      resize?.disconnect();
+      unobserve();
     };
   }, [scrollRef, footerRef, hasFooter]);
   return below;

@@ -25,6 +25,7 @@ function timeline(
       includeDiagnosticOperations: false,
       includeNestedRows: false,
       isLatestPage: true,
+      omitSettledDelegationChildRows: false,
       summarizeShellCommands: true,
       threadStatus,
       threadName: "",

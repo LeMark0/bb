@@ -51,6 +51,8 @@ export {
 export type { FileChangeAction } from "./file-change-summary.js";
 export {
   buildThreadTimelineFromEvents,
+  buildThreadTimelineFromProjection,
+  projectThreadTimelineEvents,
   startThreadTimelineProjectionFold,
   buildThreadTimelineTurnDetailsFromEvents,
 } from "./build-thread-timeline.js";
@@ -68,9 +70,13 @@ export type {
   PlanStepStatusPhrase,
 } from "./plan-step-order.js";
 export {
+  extractThreadExtensionStates,
   extractThreadProviderCommands,
   extractThreadSessionOptions,
 } from "./provider-state-extraction.js";
+export { extractThreadTimelineModelFallback } from "./model-fallback-extraction.js";
+export { threadEventJoinsRunningTurn } from "./running-turn-thread-events.js";
+export { extractThreadTimelinePendingTodos } from "./todo-snapshot-extraction.js";
 export type { AcceptedClientRequestContext } from "./accepted-client-request-context.js";
 export {
   buildTimelineViewRows,
@@ -95,6 +101,7 @@ export {
   resumeEventProjectionFold,
   type EventProjectionFold,
 } from "./build-event-projection.js";
+export type { EventProjection } from "./event-projection.js";
 
 export { extractThreadContextWindowUsage } from "./thread-context-window-usage.js";
 export {

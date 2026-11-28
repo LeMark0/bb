@@ -1,7 +1,6 @@
 import {
   getLastStoredProviderThreadId,
   getThread,
-  listEvents,
   updateThread,
 } from "@bb/db";
 import {
@@ -28,6 +27,7 @@ import {
   seedTurnStarted,
 } from "../helpers/seed.js";
 import { withTestHarness, type TestAppHarness } from "../helpers/test-app.js";
+import { listEvents } from "@bb/db/testing";
 
 interface BannerFixture {
   environmentId: string;

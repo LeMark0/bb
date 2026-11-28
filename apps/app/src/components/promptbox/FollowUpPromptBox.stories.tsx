@@ -73,6 +73,15 @@ import {
   type PromptDraftState,
   queuedInputToDraft,
 } from "@bb/client-core";
+import {
+  createComposerDraftStore,
+  type ComposerDraftStore,
+  useComposerDraftSelector,
+} from "@/components/plugin/plugin-composer-host";
+import {
+  composerDraft,
+  useComposerDraftFixture,
+} from "@/test/fixtures/composer-draft";
 import type { WorkspaceStatus } from "bb-plugin-bb--git/contract";
 
 export default {
@@ -80,6 +89,7 @@ export default {
 };
 
 const noop = () => {};
+const draftHasText = (draft: PromptDraftState) => draft.text.trim().length > 0;
 const noopAsync = async () => {};
 const STORY_BRANCH_NAME = "bb/design-system-polish";
 
@@ -293,7 +303,6 @@ const usage: ThreadContextWindowUsage = {
 const typeaheadBase = makeTypeaheadConfig();
 
 const attachmentsBase: AttachmentsConfig = {
-  items: [],
   projectId: "proj_demo",
   isAttaching: false,
   error: null,
@@ -610,15 +619,13 @@ function Row({
   pendingInteraction = null,
   queueOnSubmit = false,
 }: RowConfig) {
-  const [message, setMessage] = useState(initialMessage);
+  const draft = useComposerDraftFixture(initialMessage, initialMentions);
   const [queueExpanded, setQueueExpanded] = useState(true);
-  const [mentionRanges, setMentionRanges] =
-    useState<PromptTextMention[]>(initialMentions);
   const [storyQueuedMessages, setStoryQueuedMessages] = useState(
     initialQueuedMessages ?? [],
   );
   const [inlineEditingQueuedMessage, setInlineEditingQueuedMessage] = useState<{
-    draft: PromptDraftState;
+    draft: ComposerDraftStore;
     queuedMessageId: string;
     queuedMessageIndex: number;
   } | null>(null);
@@ -628,30 +635,6 @@ function Row({
   const resolvedCompactPlaceholder =
     promptPlaceholder ??
     getCompactFollowUpPromptPlaceholder(threadRuntimeDisplayStatus);
-  const handleChangeMessage = (
-    nextMessage: string,
-    nextMentions: PromptTextMention[],
-  ) => {
-    setMessage(nextMessage);
-    setMentionRanges(nextMentions);
-  };
-  const handleChangeInlineMessage = useCallback(
-    (nextMessage: string, nextMentions: PromptTextMention[]) => {
-      setInlineEditingQueuedMessage((current) =>
-        current
-          ? {
-              ...current,
-              draft: {
-                ...current.draft,
-                mentions: nextMentions,
-                text: nextMessage,
-              },
-            }
-          : current,
-      );
-    },
-    [],
-  );
   const dismissInlineEditor = useCallback(() => {
     setInlineEditingQueuedMessage(null);
   }, []);
@@ -662,7 +645,9 @@ function Row({
       );
       if (!queuedMessage) return;
       setInlineEditingQueuedMessage({
-        draft: queuedInputToDraft(queuedMessage.content),
+        draft: createComposerDraftStore(
+          queuedInputToDraft(queuedMessage.content),
+        ),
         queuedMessageId,
         queuedMessageIndex,
       });
@@ -671,7 +656,9 @@ function Row({
   );
   const handleSubmit = useCallback(() => {
     if (!inlineEditingQueuedMessage) return;
-    const input = promptDraftToInput(inlineEditingQueuedMessage.draft);
+    const input = promptDraftToInput(
+      inlineEditingQueuedMessage.draft.getCurrent(),
+    );
     if (input.length === 0) return;
     setStoryQueuedMessages((current) =>
       current.map((queuedMessage) =>
@@ -694,14 +681,11 @@ function Row({
                 stack={null}
                 composer={{
                   history: {
-                    currentDraft: inlineEditingQueuedMessage.draft,
                     entries: [],
                     onSelectEntry: noop,
                   },
                   isFollowUpSubmitting: false,
-                  message: inlineEditingQueuedMessage.draft.text,
-                  mentionRanges: inlineEditingQueuedMessage.draft.mentions,
-                  onChangeMessage: handleChangeInlineMessage,
+                  draft: inlineEditingQueuedMessage.draft,
                   onModifierSubmit: handleSubmit,
                   onSubmit: handleSubmit,
                   compactPromptPlaceholder: resolvedCompactPlaceholder,
@@ -730,7 +714,6 @@ function Row({
     [
       dismissInlineEditor,
       execution,
-      handleChangeInlineMessage,
       handleSubmit,
       inlineEditingQueuedMessage,
       permission,
@@ -770,16 +753,16 @@ function Row({
         }
       />
     );
+  const hasDraftText = useComposerDraftSelector(draft, draftHasText);
   const queueStoryDraft = useCallback(() => {
-    const text = message.trim();
+    const text = draft.getCurrent().text.trim();
     if (text.length === 0) return;
     setStoryQueuedMessages((current) => [
       ...current,
       makeStoryQueuedMessage(`q_story_${current.length + 1}`, text),
     ]);
-    setMessage("");
-    setMentionRanges([]);
-  }, [message]);
+    draft.setDraft(composerDraft());
+  }, [draft]);
   const submitStoryDraft = queueOnSubmit ? queueStoryDraft : noop;
   const resolvedStack = queueElement ? (
     <>
@@ -799,24 +782,16 @@ function Row({
             ? null
             : {
                 history: {
-                  currentDraft: {
-                    text: message,
-                    mentions: mentionRanges,
-                    attachments: [],
-                  },
                   entries: historyEntries,
                   onSelectEntry: noop,
                 },
                 isFollowUpSubmitting,
-                message,
-                mentionRanges,
-                onChangeMessage: handleChangeMessage,
+                draft,
                 onModifierSubmit: noop,
                 onSubmit: submitStoryDraft,
                 compactPromptPlaceholder: resolvedCompactPlaceholder,
                 promptPlaceholder: resolvedPlaceholder,
-                canModifierSubmit:
-                  submitMode.kind === "queue" && message.trim().length > 0,
+                canModifierSubmit: submitMode.kind === "queue" && hasDraftText,
                 steerActiveThreadOnEnter,
                 submitMode,
                 threadRuntimeDisplayStatus,

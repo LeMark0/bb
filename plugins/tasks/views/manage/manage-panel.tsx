@@ -646,8 +646,8 @@ function FoldersSection() {
                   folderId: confirmDelete.id,
                 });
                 if (!result.deleted) {
-                  folders.refresh();
-                  projects.refresh();
+                  void folders.refresh();
+                  void projects.refresh();
                   throw new Error(
                     `Folder “${confirmDelete.name}” was already deleted.`,
                   );

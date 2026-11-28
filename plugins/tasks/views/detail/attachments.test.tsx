@@ -160,7 +160,7 @@ describe("TaskAttachments load failure", () => {
       attachments: undefined,
       loadFailed: true,
       appliedSettlements: 1,
-      onRetry: vi.fn(() => reload.promise),
+      onRetry: vi.fn<() => void>(),
     });
     const screen = render(<TaskAttachments {...props} />);
     const retry = screen.getByRole("button", { name: "Retry" });
