@@ -45,7 +45,7 @@ import {
   formatWorkspaceCheckoutDisplay,
   type WorkspaceCheckoutDisplay,
 } from "@bb/shared-ui/lib/workspace-checkout-display";
-import type { PickerOption } from "@/components/pickers/OptionPicker";
+import type { PickerOption } from "@bb/shared-ui/option-picker";
 import { selectWorkspaceChangedFilesSection } from "../../../../../plugins/git/ui/workspace-change-summary";
 import { StoryCard, StoryRow } from "../../../.ladle/story-card";
 import {
@@ -170,7 +170,19 @@ function makeEnvironmentSummary({
     host:
       machineName === undefined
         ? null
-        : { name: machineName, type: hostType, machineProviderId: null },
+        : {
+            name: machineName,
+            type: hostType,
+            machineProviderId: null,
+            kind: "laptop",
+            os: {
+              family: "macos",
+              id: null,
+              idLike: [],
+              name: "macOS",
+              version: "26.6",
+            },
+          },
     machineProviders: undefined,
   });
   const checkoutDisplay =
@@ -453,9 +465,6 @@ const contextBannerElement: ReactNode = dirtyContextBannerSection ? (
         projectId: "proj_story",
         environment: null,
       }}
-      core={{
-        parentThread: null,
-      }}
       archivedSection={null}
       environmentGoneSection={null}
       expandedSegment={null}
@@ -471,9 +480,6 @@ const archivedContextBannerElement: ReactNode = (
       projectId: "proj_story",
       environment: null,
     }}
-    core={{
-      parentThread: null,
-    }}
     archivedSection={{ archivedAt: 1_731_456_000_000 }}
     environmentGoneSection={null}
     expandedSegment={null}
@@ -487,9 +493,6 @@ const environmentGoneContextBannerElement: ReactNode = (
       threadId: "thr_story",
       projectId: "proj_story",
       environment: null,
-    }}
-    core={{
-      parentThread: null,
     }}
     archivedSection={null}
     environmentGoneSection={{ status: "destroyed" }}
@@ -528,7 +531,7 @@ const STORY_NOW = Date.UTC(2026, 9, 8, 15, 0);
 const queuedMessagesWithReasons: readonly ThreadQueuedMessage[] = [
   {
     ...makeStoryQueuedMessage("q_failed", "Summarize the diff for the team."),
-    failureReason: "Workspace cleanup is pending. Try again shortly.",
+    failureReason: "Folder cleanup is pending. Try again shortly.",
     createdAt: STORY_NOW - 30 * 60_000,
   },
   {

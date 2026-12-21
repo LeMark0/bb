@@ -16,7 +16,7 @@ Messaging:
                                            Read the message from a file; `-` reads stdin. Use this for
                                            multi-line or Markdown messages: inside double quotes the
                                            shell runs `backticks` and $(...) before bb sees them
-    --mode <mode>                          Message mode: steer (default), queue, or auto
+    --mode <mode>                          Message mode: steer, steer-if-supported, queue, or auto
     --model <model>                        Model override for this turn
     --reasoning-level <level>              Reasoning level override
     --plan                                 Send the message as the provider's /plan action
@@ -28,9 +28,14 @@ Messaging:
     --image <path>                         CLI-local absolute path, file: URL, or uploaded image path
 
   Tell steers by default, delivering the message immediately into the active
-  turn. Use --mode queue for non-urgent follow-ups that can wait until the agent
-  is free; --mode auto steers a live turn and starts a new one on an idle
-  thread. Input sent while a turn is starting stays in the queue with
+  turn. Run from inside another agent thread, tell defaults to
+  steer-if-supported instead: the message joins the active turn without
+  interrupting the agent's running work. Agents that cannot take a message
+  mid-prompt (some ACP agents) get it once their current prompt ends; pass
+  --mode steer when the agent must stop and read it now. bb's own notices,
+  such as a child thread finishing, are delivered the same way. Use --mode
+  queue for non-urgent follow-ups that can wait until the agent is free;
+  --mode auto steers a live turn and starts a new one on an idle thread. Input sent while a turn is starting stays in the queue with
   `waitingOn: turn-starting`; `turn/started` wakes it and steers it into that
   turn. A target that is awaiting user interaction (an open question or
   approval) cannot take a prompt; tell then adds the message to the thread's
@@ -58,8 +63,8 @@ Messaging:
   `never`; in `auto` its automatic reviewer still decides. Claude Code
   returns a policy denial for work that started from that message. ACP agents
   get a rejection, with no pending interaction, for every approval request
-  that arrives after the message is delivered, including the rest of a turn it
-  steers, and the thread shows the warning "bb denied a permission request
+  that arrives once the agent starts on the message, including the rest of a
+  turn it steers, and the thread shows the warning "bb denied a permission request
   without asking". OpenCode reports that rejection to its model as the user's. Work that needs a person's approval has to come from a
   user-initiated message or from the thread's parent.
 
@@ -149,6 +154,8 @@ Queued messages:
 
   The `Sender` column identifies agent threads and system notices; user messages
   leave it blank. The SDK and `--json` include `initiator` and `senderThreadId`.
+  Run inside a thread, `tell` and `queue create` record that thread as the
+  sender of a message to another thread; a message to the same thread has none.
   SDK: `threads.queue.list` (all threads) and
   `threads.queuedMessages.list|send|update|delete` (one thread).
 
@@ -194,11 +201,11 @@ Queued messages:
   `threads.queuedMessages.update`.
 
   `queue send` dispatches a row now, bypassing every plugin wait and its own
-  schedule — the invariants (a running turn, an unfinished workspace, an
+  schedule — the invariants (a running turn, an unfinished environment, an
   unanswered interaction) still apply, and a message that hits one simply queues
   again. `--mode steer` uses those same send-now bypasses and re-attempts the row
   as a steer; it does not bypass the invariants, so a provisioning row remains
-  queued until the workspace is ready.
+  queued until the environment is ready.
   `queue delete` discards it instead. Both are always permitted.
 
   --compact-first runs the same /compact turn as `bb thread compact` and queues
@@ -209,9 +216,11 @@ Queued messages:
 
   --progress is for a worker's update that its parent should see but need not
   answer. It applies only when the sender (BB_THREAD_ID) is a child of the
-  target; from any other thread, or with no sender, the message is sent
-  normally and the outcome line says so. A held update is a queued row with
-  `waitingOn: progress`. It starts no turn: it goes first, in queue order and
+  target. From any other thread, with no sender, or to a parent whose provider
+  bb runs inside its server rather than on a host, bb sends it as an ordinary
+  message, which can start a turn, and the outcome line says it was not held.
+  Such a parent still gets the usual notice when your turn ends. A held update
+  is a queued row with `waitingOn: progress`. It starts no turn: it goes first, in queue order and
   framed with its sender, into the next turn the parent starts or steers for
   another reason, such as another worker's final result, a person's message,
   an edited and resent message, or the parent's first start. It stays in the

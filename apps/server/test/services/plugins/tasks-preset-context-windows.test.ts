@@ -54,6 +54,7 @@ async function registerCodexWithSettings(
     await captureFirstPartyProviderDeclarations("provider-codex");
   if (declaration === undefined) throw new Error("expected Codex");
   server.deps.providerRegistry.register({
+    reportBridgeFailure: () => undefined,
     ...buildPluginProviderRegistration({
       available: true,
       pluginId: "provider-codex",

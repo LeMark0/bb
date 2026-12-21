@@ -6,6 +6,7 @@ import {
   listHeldProgressQueuedThreadMessages,
   listQueuedThreadMessages,
   updateQueuedThreadMessage,
+  getOwnerUserId,
 } from "@bb/db";
 import { listEvents } from "@bb/db/testing";
 import {
@@ -49,6 +50,7 @@ type HookRegistry = {
 
 function holdDispatches(holding: { value: boolean }): void {
   const registry: HookRegistry = {
+    "thread.delete_finalize": [],
     "message.dispatch": [
       {
         pluginId: "progress-test",
@@ -63,6 +65,7 @@ function holdDispatches(holding: { value: boolean }): void {
     listHooks: (hook) => registry[hook],
     invokeHook: (_pluginId, _label, run) => invokePluginInline(run),
     decisionTimeoutMs: 10_000,
+    isLoadingPlugins: () => false,
   });
 }
 
@@ -165,6 +168,7 @@ function send(
     Partial<Pick<SendMessageRequest, "mode">>,
 ) {
   return acceptThreadSendRequest(harness.deps, {
+    senderUserId: null,
     payload: { mode: "steer-if-active", ...payload },
     thread: currentThread(harness, threadId),
   });
@@ -345,6 +349,7 @@ describe("held progress updates", () => {
       const holding = { value: true };
       holdDispatches(holding);
       const parent = await createThreadFromRequest(harness.deps, {
+        createdByUserId: getOwnerUserId(harness.db),
         environment: {
           type: "host",
           hostId: environment.hostId,
@@ -465,6 +470,7 @@ describe("held progress updates", () => {
 
       await sendProgress(harness, parent.id, child.id, "Halfway there");
       await createQueuedMessageForThread(harness.deps, {
+        senderUserId: null,
         payload: { input: textInput("Check the build") },
         thread: currentThread(harness, parent.id),
       });

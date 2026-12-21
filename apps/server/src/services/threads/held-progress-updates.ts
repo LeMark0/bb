@@ -17,6 +17,7 @@ import { ApiError } from "../../errors.js";
 import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
 import { buildExecutionOptions } from "./thread-commands.js";
 import { getActiveTurnId } from "./thread-events.js";
+import { isServerPlacedProvider } from "./server-placed-thread.js";
 import { toThreadQueuedMessage } from "./thread-queued-messages.js";
 import {
   ensureThreadQueueIsWritable,
@@ -27,6 +28,7 @@ import {
 interface HoldChildProgressUpdateArgs {
   endsTurn: boolean;
   input: PromptInput[];
+  senderUserId: string | null;
   senderThreadId: string | undefined;
   thread: Thread;
 }
@@ -109,6 +111,7 @@ export async function holdChildProgressUpdate(
     );
   }
   if (!isChildOf(deps.db, args.senderThreadId, args.thread)) return null;
+  if (isServerPlacedProvider(deps, args.thread.providerId)) return null;
   ensureThreadQueueIsWritable(args.thread);
   const endsTurnId = args.endsTurn
     ? getActiveTurnId(deps, args.senderThreadId)
@@ -129,6 +132,7 @@ export async function holdChildProgressUpdate(
     threadId: args.thread.id,
     content: args.input,
     senderThreadId: args.senderThreadId,
+    senderUserId: args.senderUserId,
     model: execution.model,
     reasoningLevel: execution.reasoningLevel,
     permissionMode: execution.permissionMode,

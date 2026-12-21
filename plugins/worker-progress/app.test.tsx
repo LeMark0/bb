@@ -70,16 +70,43 @@ function commandRow(
 }
 
 const satorTimeline: FakeTimeline = {
-  rows: [userRow, commandRow("cmd-1", "Check the zod version", "rg -n zod package.json")],
+  rows: [
+    userRow,
+    commandRow("cmd-1", "Check the zod version", "rg -n zod package.json"),
+  ],
   pendingTodos: {
     sourceSeq: 3,
     updatedAt: startedAt + 1_000,
     order: "dependencies",
     items: [
-      { id: "s1", text: "Read the provider data", status: "completed", position: 1, after: [] },
-      { id: "s2", text: "Build the card", status: "in_progress", position: 2, after: [1] },
-      { id: "s3", text: "Write the tests", status: "in_progress", position: 3, after: [1] },
-      { id: "s4", text: "Send for review", status: "pending", position: 4, after: [2, 3] },
+      {
+        id: "s1",
+        text: "Read the provider data",
+        status: "completed",
+        position: 1,
+        after: [],
+      },
+      {
+        id: "s2",
+        text: "Build the card",
+        status: "in_progress",
+        position: 2,
+        after: [1],
+      },
+      {
+        id: "s3",
+        text: "Write the tests",
+        status: "in_progress",
+        position: 3,
+        after: [1],
+      },
+      {
+        id: "s4",
+        text: "Send for review",
+        status: "pending",
+        position: 4,
+        after: [2, 3],
+      },
     ],
   },
 };
@@ -87,7 +114,12 @@ const satorTimeline: FakeTimeline = {
 const guardTimeline: FakeTimeline = {
   rows: [
     userRow,
-    commandRow("cmd-2", "Run the plugin tests", "pnpm exec turbo run test", "waiting_for_approval"),
+    commandRow(
+      "cmd-2",
+      "Run the plugin tests",
+      "pnpm exec turbo run test",
+      "waiting_for_approval",
+    ),
   ],
   pendingTodos: null,
 };
@@ -96,8 +128,18 @@ function workers() {
   return fakeWorkersSdk({
     children: {
       thr_root: [
-        listEntry({ id: "sator", title: "Cr-34 · Сатор Арепыч · coordinator-progress-1", createdAt: 1 }),
-        listEntry({ id: "krivin", title: "Cr-34 · Господин Кривин · design", status: "idle", updatedAt: Date.now() - 5 * 60_000, createdAt: 2 }),
+        listEntry({
+          id: "sator",
+          title: "Cr-34 · Сатор Арепыч · coordinator-progress-1",
+          createdAt: 1,
+        }),
+        listEntry({
+          id: "krivin",
+          title: "Cr-34 · Господин Кривин · design",
+          status: "idle",
+          updatedAt: Date.now() - 5 * 60_000,
+          createdAt: 2,
+        }),
       ],
       sator: [
         listEntry({
@@ -118,7 +160,15 @@ function renderBanner(fake: ReturnType<typeof workers>) {
     banner,
     {},
     {
-      composer: { scope: { kind: "thread", threadId: "thr_root" }, isRunning: false },
+      composer: {
+        scope: {
+          kind: "thread",
+          threadId: "thr_root",
+          projectId: "proj_1",
+          environmentId: null,
+        },
+        isRunning: false,
+      },
       sdk: fake.sdk,
     },
   );
@@ -147,9 +197,13 @@ describe("Workers card", () => {
     await slot.findByText("Check the zod version");
 
     expect(
-      slot.getByRole("button", { name: "Workers: 1 needs approval, 1 working" }),
+      slot.getByRole("button", {
+        name: "Workers: 1 needs approval, 1 working",
+      }),
     ).toBeTruthy();
-    expect(slot.getByText("Workers · 1 needs approval · 1 working")).toBeTruthy();
+    expect(
+      slot.getByText("Workers · 1 needs approval · 1 working"),
+    ).toBeTruthy();
     expect(slot.getByText("Сатор Арепыч")).toBeTruthy();
     expect(slot.getByText("Build the card")).toBeTruthy();
     expect(slot.getByText("Write the tests")).toBeTruthy();
@@ -194,13 +248,17 @@ describe("Workers card", () => {
     });
     await slot.findByText("Run the card tests", undefined, { timeout: 3_000 });
 
-    expect(document.activeElement).toBe(slot.getByRole("button", { name: "Hide full plan" }));
+    expect(document.activeElement).toBe(
+      slot.getByRole("button", { name: "Hide full plan" }),
+    );
   });
 
   it("opens a worker's own thread from its row", async () => {
     const slot = renderBanner(workers());
     await slot.findByText("Check the zod version");
-    fireEvent.click(slot.getByRole("button", { name: "Open Колбасный страж's thread" }));
+    fireEvent.click(
+      slot.getByRole("button", { name: "Open Колбасный страж's thread" }),
+    );
     expect(slot.inspection.navigateCalls).toContainEqual(
       expect.objectContaining({ method: "toThread", threadId: "guard" }),
     );
@@ -210,8 +268,20 @@ describe("Workers card", () => {
     const fake = fakeWorkersSdk({
       children: {
         thr_root: [listEntry({ id: "lead", title: "Lead" })],
-        lead: [listEntry({ id: "child", title: "Cr-34 · Колбасный страж · review", parentThreadId: "lead" })],
-        child: [listEntry({ id: "grandchild", title: "Probe", parentThreadId: "child" })],
+        lead: [
+          listEntry({
+            id: "child",
+            title: "Cr-34 · Колбасный страж · review",
+            parentThreadId: "lead",
+          }),
+        ],
+        child: [
+          listEntry({
+            id: "grandchild",
+            title: "Probe",
+            parentThreadId: "child",
+          }),
+        ],
       },
     });
     const slot = renderBanner(fake);
@@ -230,7 +300,13 @@ describe("Workers card", () => {
       children: {
         thr_root: [listEntry({ id: "lead", title: "Lead" })],
         lead: ["one", "two", "three", "four", "five"].map((name, index) =>
-          listEntry({ id: name, title: name, parentThreadId: "lead", status: "idle", createdAt: index }),
+          listEntry({
+            id: name,
+            title: name,
+            parentThreadId: "lead",
+            status: "idle",
+            createdAt: index,
+          }),
         ),
       },
     });
@@ -247,18 +323,34 @@ describe("Workers card", () => {
     const fake = fakeWorkersSdk({
       children: {
         thr_root: [
-          listEntry({ id: "old-1", title: "Old one", status: "idle", updatedAt: longAgo, createdAt: 1 }),
+          listEntry({
+            id: "old-1",
+            title: "Old one",
+            status: "idle",
+            updatedAt: longAgo,
+            createdAt: 1,
+          }),
           listEntry({ id: "busy", title: "Busy", createdAt: 2 }),
-          listEntry({ id: "old-2", title: "Old two", status: "idle", updatedAt: longAgo, createdAt: 3 }),
+          listEntry({
+            id: "old-2",
+            title: "Old two",
+            status: "idle",
+            updatedAt: longAgo,
+            createdAt: 3,
+          }),
         ],
       },
     });
     const slot = renderBanner(fake);
-    const fold = await slot.findByRole("button", { name: "+2 earlier idle workers" });
+    const fold = await slot.findByRole("button", {
+      name: "+2 earlier idle workers",
+    });
     expect(slot.queryByText("Old one")).toBeNull();
 
     fireEvent.click(fold);
-    expect(slot.getByRole("button", { name: "Hide 2 earlier idle workers" })).toBe(fold);
+    expect(
+      slot.getByRole("button", { name: "Hide 2 earlier idle workers" }),
+    ).toBe(fold);
     expect(slot.getByText("Old one")).toBeTruthy();
     expect(slot.getByText("Old two")).toBeTruthy();
   });

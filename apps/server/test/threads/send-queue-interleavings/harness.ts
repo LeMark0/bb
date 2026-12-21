@@ -141,6 +141,8 @@ type RpcReply =
 
 const LABEL_PATTERN = /msg-[A-Za-z0-9]+/g;
 const MAX_STEPS = 60;
+const QUIESCE_BACKOFF_AFTER_MS = 10;
+const QUIESCE_TIMEOUT_MS = 10_000;
 const UNANSWERED_PATTERN = /^(command_timeout|host_unavailable):/;
 const FOLLOW_UP_LABEL = "msg-followup";
 const MAX_SCHEDULED_WAIT_MS = 20_000;
@@ -573,7 +575,10 @@ class LimiterPlugin {
     };
     const registry: {
       [K in PluginHookName]: PluginHookRegistration<K>[];
-    } = { "message.dispatch": this.registrations };
+    } = {
+      "message.dispatch": this.registrations,
+      "thread.delete_finalize": [],
+    };
     this.registrations.push(registration, {
       pluginId: HOLDING_PLUGIN_ID,
       handler: (context) =>
@@ -590,6 +595,7 @@ class LimiterPlugin {
         value: await run(),
       }),
       decisionTimeoutMs: 24 * 60 * 60 * 1000,
+      isLoadingPlugins: () => false,
     });
   }
 
@@ -701,6 +707,7 @@ class Run {
       const thread = getThread(this.harness.db, this.threadId);
       if (thread === null) throw new Error("Thread vanished");
       const response = await acceptThreadSendRequest(this.harness.deps, {
+        senderUserId: null,
         thread,
         payload: {
           input: textInput(label),
@@ -735,6 +742,7 @@ class Run {
       const thread = getThread(this.harness.db, this.threadId);
       if (thread === null) throw new Error("Thread vanished");
       await createQueuedMessageForThread(this.harness.deps, {
+        senderUserId: null,
         thread,
         payload: { input: textInput(label) },
       });
@@ -797,8 +805,19 @@ class Run {
   async quiesce(): Promise<void> {
     let last = this.fingerprint();
     let stable = 0;
-    for (let tick = 0; tick < 2_000 && stable < 3; tick += 1) {
-      await new Promise<void>((resolve) => setImmediate(resolve));
+    const start = performance.now();
+    while (stable < 3) {
+      const elapsed = performance.now() - start;
+      if (elapsed >= QUIESCE_TIMEOUT_MS) {
+        throw new Error(
+          `Timed out waiting for ${this.scenario.name} to quiesce: ${last}; active resources: ${process.getActiveResourcesInfo().join(", ")}`,
+        );
+      }
+      if (elapsed >= QUIESCE_BACKOFF_AFTER_MS) {
+        await sleep(1);
+      } else {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
       const next = this.fingerprint();
       if (next === last && !hasPendingIoRequest()) {
         stable += 1;

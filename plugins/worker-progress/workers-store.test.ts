@@ -19,7 +19,9 @@ function timelineWithStep(text: string): FakeTimeline {
       sourceSeq: 1,
       updatedAt: 1,
       order: "dependencies-not-provided",
-      items: [{ id: "step", text, status: "in_progress", position: 1, after: [] }],
+      items: [
+        { id: "step", text, status: "in_progress", position: 1, after: [] },
+      ],
     },
   };
 }
@@ -116,11 +118,19 @@ describe("createWorkersStore", () => {
     const { fake, store } = setup();
     await vi.advanceTimersByTimeAsync(0);
 
-    fake.emitConnection({ state: "disconnected", reconnected: false, reconnectDelayMs: 1_000 });
+    fake.emitConnection({
+      state: "disconnected",
+      reconnected: false,
+      reconnectDelayMs: 1_000,
+    });
     expect(store.getSnapshot().freshness).toBe("stale");
 
     const before = fake.listCalls.length;
-    fake.emitConnection({ state: "connected", reconnected: true, reconnectDelayMs: null });
+    fake.emitConnection({
+      state: "connected",
+      reconnected: true,
+      reconnectDelayMs: null,
+    });
     await vi.advanceTimersByTimeAsync(1_000);
 
     expect(store.getSnapshot().freshness).toBe("live");
@@ -147,23 +157,40 @@ describe("createWorkersStore", () => {
         thr_root: [listEntry({ id: "a", status: "idle" })],
         a: [listEntry({ id: "b", parentThreadId: "a", status: "idle" })],
         b: [listEntry({ id: "c", parentThreadId: "b", status: "idle" })],
-        c: [listEntry({ id: "d", parentThreadId: "c", hasPendingInteraction: true })],
+        c: [
+          listEntry({
+            id: "d",
+            parentThreadId: "c",
+            hasPendingInteraction: true,
+          }),
+        ],
       },
     });
     const listing = await listWorkerEntries(fake.sdk, "thr_root");
 
-    expect(listing.entries.map((entry) => entry.id)).toEqual(["a", "b", "c", "d"]);
+    expect(listing.entries.map((entry) => entry.id)).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+    ]);
     expect(listing.complete).toBe(true);
     const states = workerStates({
       forest: buildWorkerForest("thr_root", listing.entries),
       freshness: "live",
     });
-    expect(headerSummary(states, listing.complete)).toBe("Workers · 1 needs approval");
+    expect(headerSummary(states, listing.complete)).toBe(
+      "Workers · 1 needs approval",
+    );
   });
 
   it("pages through more siblings than one list request returns", async () => {
     const siblings = Array.from({ length: 101 }, (_, index) =>
-      listEntry({ id: `s${index}`, status: index === 100 ? "active" : "idle", createdAt: index }),
+      listEntry({
+        id: `s${index}`,
+        status: index === 100 ? "active" : "idle",
+        createdAt: index,
+      }),
     );
     const fake = fakeWorkersSdk({ children: { thr_root: siblings } });
     const listing = await listWorkerEntries(fake.sdk, "thr_root");
@@ -256,12 +283,20 @@ describe("createWorkersStore", () => {
     const store = createWorkersStore(fake.sdk, "thr_root");
     store.subscribe(() => {});
 
-    fake.emitConnection({ state: "disconnected", reconnected: false, reconnectDelayMs: 1_000 });
+    fake.emitConnection({
+      state: "disconnected",
+      reconnected: false,
+      reconnectDelayMs: 1_000,
+    });
     resolvers[0]?.([]);
     await vi.advanceTimersByTimeAsync(0);
     expect(store.getSnapshot().freshness).toBe("stale");
 
-    fake.emitConnection({ state: "connected", reconnected: true, reconnectDelayMs: null });
+    fake.emitConnection({
+      state: "connected",
+      reconnected: true,
+      reconnectDelayMs: null,
+    });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(store.getSnapshot().freshness).toBe("live");
   });

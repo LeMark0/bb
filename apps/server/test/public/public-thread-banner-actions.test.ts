@@ -1,8 +1,4 @@
-import {
-  getLastStoredProviderThreadId,
-  getThread,
-  updateThread,
-} from "@bb/db";
+import { getLastStoredProviderThreadId, getThread, updateThread } from "@bb/db";
 import {
   encodeClientTurnRequestIdNumber,
   threadScope,

@@ -1,3 +1,4 @@
+import { SettingsPage } from "@/components/settings/SettingsPage";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { arrayMove } from "@dnd-kit/sortable";
@@ -25,23 +26,20 @@ import {
   SettingsBadge,
   SettingsRow,
   SettingsSection,
-} from "@/components/ui/settings-section";
+} from "@bb/shared-ui/settings-section";
 import {
   useDeleteProject,
-  useReorderProject,
   useUpdateProject,
 } from "@/hooks/mutations/project-mutations";
+import { useReorderProject } from "@/hooks/mutations/project-settings-mutations";
 import { selectHosts, useHosts } from "@/hooks/queries/host-queries";
 import { useSidebarNavigation } from "@/hooks/queries/sidebar-navigation-query";
 import { useQuickCreateProject } from "@/hooks/useQuickCreateProject";
-import { getSettingsProjectRoutePath } from "@/lib/route-paths";
 import {
   SortableSettingsRowList,
   useSortableSettingsRow,
 } from "./sortable-settings-rows";
-
-const PROJECTS_SECTION_DESCRIPTION =
-  "Repositories bb can work in. Drag to change the order projects appear in the sidebar.";
+import { getSettingsTargetPath } from "@/components/settings/settings-sections";
 
 export function formatGitRemote(url: string): string {
   const sshMatch = /^[^@]+@([^:]+):(.+?)(?:\.git)?$/.exec(url);
@@ -135,7 +133,7 @@ function SortableProjectRow({
     label: project.name,
   });
   const navigate = useNavigate();
-  const detailPath = getSettingsProjectRoutePath(project.id);
+  const detailPath = getSettingsTargetPath({ projectId: project.id });
   const remoteLabel =
     project.gitRemoteUrl === null
       ? null
@@ -150,7 +148,7 @@ function SortableProjectRow({
       style={style}
       className={cn(
         "items-start",
-        isDragging && "relative z-10 rounded-md bg-card opacity-90 shadow-lift",
+        isDragging && "relative z-10 rounded-md bg-card shadow-lift",
       )}
     >
       {handle}
@@ -278,24 +276,23 @@ export function ProjectsSettingsSection() {
   };
 
   return (
-    <>
-      <SettingsSection
-        title="Projects"
-        description={PROJECTS_SECTION_DESCRIPTION}
-        action={
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={
-              !quickCreateProject.isAvailable || quickCreateProject.isCreating
-            }
-            onClick={quickCreateProject.openCreateDialog}
-          >
-            <Icon name="Plus" className="size-3.5" />
-            Add a project
-          </Button>
-        }
-      >
+    <SettingsPage
+      section="projects"
+      action={
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={
+            !quickCreateProject.isAvailable || quickCreateProject.isCreating
+          }
+          onClick={quickCreateProject.openCreateDialog}
+        >
+          <Icon name="Plus" className="size-3.5" />
+          Add a project
+        </Button>
+      }
+    >
+      <SettingsSection>
         {sidebarNavigationQuery.isError ? (
           <p className="text-sm text-destructive" role="alert">
             Couldn't load projects.
@@ -373,6 +370,6 @@ export function ProjectsSettingsSection() {
           })
         }
       />
-    </>
+    </SettingsPage>
   );
 }

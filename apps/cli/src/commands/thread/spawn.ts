@@ -1,3 +1,4 @@
+import { outputJson } from "../../command-result.js";
 import { Command } from "commander";
 import {
   jsonValueSchema,
@@ -25,7 +26,6 @@ import {
 } from "../machine.js";
 import {
   collectOption,
-  outputJson,
   parseReasoningLevel,
   prependErrorContext,
 } from "../helpers.js";
@@ -342,7 +342,7 @@ export function registerSpawnCommand(
     .requiredOption("--project <id>", "Project ID")
     .option(
       "--environment <id-or-path>",
-      "Existing environment ID or unmanaged workspace path",
+      "Existing environment ID or unmanaged folder path",
     )
     .option(
       "--new-environment <kind>",

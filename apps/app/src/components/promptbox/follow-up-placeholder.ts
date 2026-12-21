@@ -12,7 +12,7 @@ export function getFollowUpPromptPlaceholder(
 ): string {
   switch (displayStatus) {
     case "provisioning":
-      return "Setting up workspace...";
+      return "Setting up environment...";
     case "starting":
       return "Starting thread...";
     case "stopping":
@@ -24,7 +24,7 @@ export function getFollowUpPromptPlaceholder(
     case "active-queues-on-enter":
       return "Queue a message for after this run";
     case "error":
-      return "Retry by sending a follow-up message";
+      return "Send a follow-up message";
     case "pending":
     case "idle":
     case "active":

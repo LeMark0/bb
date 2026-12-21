@@ -11,6 +11,7 @@ import {
 import { threadEnvironmentUnavailableApiErrorSchema } from "@bb/server-contract";
 import { action, CliExitError } from "../../action.js";
 import { createCliBbSdk } from "../../client.js";
+import { outputJson, reportOperation } from "../../command-result.js";
 import { requireTextInput, TEXT_FILE_HELP_SUFFIX } from "../../text-input.js";
 import {
   BbHttpError,
@@ -21,14 +22,13 @@ import type { QueuedMessageWaitingOn } from "@bb/domain";
 import {
   collectOption,
   confirmDestructiveAction,
-  outputJson,
   parseReasoningLevel,
   prependErrorContext,
   requireThreadIdOrSelf,
 } from "../helpers.js";
 import {
-  resolveContextThreadId,
   resolveExplicitIdFlag,
+  resolveSenderThreadId,
 } from "../../context-env.js";
 import {
   parseParentNotifications,
@@ -126,7 +126,7 @@ interface ThreadEditMessageCommandOptions {
   self?: boolean;
 }
 
-type ThreadTellDeliveryMode = "auto" | "queue" | "steer";
+type ThreadTellDeliveryMode = "auto" | "queue" | "steer" | "steer-if-supported";
 
 interface PostThreadMessageArgs {
   getUrl: () => string;
@@ -366,7 +366,7 @@ export function registerActionsCommands(
   parent
     .command("restore-environment [id]")
     .description(
-      "Restore the workspace of a thread whose environment was destroyed, when its environment provider supports restoring",
+      "Restore a thread's destroyed environment, when its environment provider supports restoring",
     )
     .option("--self", "Target the current thread (from BB_THREAD_ID)")
     .option("--json", "Print machine-readable JSON output")
@@ -383,13 +383,13 @@ export function registerActionsCommands(
             thread = await sdk.threads.restoreEnvironment({ threadId });
           } catch (err: unknown) {
             throw prependErrorContext(
-              `Failed to restore the workspace for thread ${threadId}`,
+              `Failed to restore the environment for thread ${threadId}`,
               err,
             );
           }
           if (outputJson(opts, thread)) return;
           console.log(
-            `Thread ${threadId} is restoring its workspace (status: ${thread.status})`,
+            `Thread ${threadId} is restoring its environment (status: ${thread.status})`,
           );
         },
       ),
@@ -541,7 +541,7 @@ export function registerActionsCommands(
             return;
           }
           console.log(
-            `Thread ${threadId} message replaced; workspace changes were kept`,
+            `Thread ${threadId} message replaced; file changes were kept`,
           );
         },
       ),
@@ -565,7 +565,7 @@ export function registerActionsCommands(
     .option("--permission-mode <mode>", PERMISSION_MODE_HELP)
     .option(
       "--mode <mode>",
-      "Message mode: steer (default), queue, or auto (steer a live turn, else start one)",
+      "Message mode: steer (default from a person), steer-if-supported (default from an agent thread: joins a live turn without interrupting running work), queue, or auto (steer a live turn, else start one)",
     )
     .option("--send-at <when>", SEND_AT_HELP)
     .option(
@@ -574,11 +574,11 @@ export function registerActionsCommands(
     )
     .option(
       "--progress",
-      "Hold the message as a progress update for this thread's parent: it starts no turn and goes first with the parent's next turn. Sent normally unless the sender (BB_THREAD_ID) is a child of <id>",
+      "Hold the message as a progress update for this thread's parent: it starts no turn and goes first with the parent's next turn. Sent as an ordinary message, which can start a turn, when the sender (BB_THREAD_ID) is not a child of <id> or <id> runs on a provider bb runs inside its server",
     )
     .option(
       "--ends-turn",
-      "With --progress: the update also stands for the end of the sender's current turn, so that turn's completion does not notify the parent. A failed or interrupted turn, and every later turn, still notify",
+      "With --progress: the update also stands for the end of the sender's current turn. If that turn completes while the update is still held, its completion does not notify the parent. A failed or interrupted turn, every later turn, and a turn whose update bb sent as an ordinary message still notify",
     )
     .option("--plan", PLAN_HELP)
     .option(
@@ -610,16 +610,17 @@ export function registerActionsCommands(
             throw new Error("--ends-turn requires --progress");
           }
           if (opts.progress === true) assertProgressTellOptions(opts);
+          const senderThreadId = resolveSenderThreadId(id);
           const response = await postThreadMessage({
             getUrl,
             threadId: id,
             message,
-            mode: resolveThreadMessageMode(opts.mode),
+            mode: resolveThreadMessageMode(opts.mode, senderThreadId),
             model: opts.model,
             permissionMode: parsePermissionMode(opts.permissionMode),
             reasoningLevel: parseReasoningLevel(opts.reasoningLevel),
             serviceTier: parseServiceTier(opts.serviceTier),
-            senderThreadId: resolveSenderThreadId(id),
+            senderThreadId,
             plan: opts.plan,
             files: opts.file,
             images: opts.image,
@@ -632,7 +633,9 @@ export function registerActionsCommands(
           });
           if (outputJson(opts, { threadId: id, ...response })) return;
           console.log(
-            opts.compactFirst === true
+            opts.compactFirst === true &&
+              response.delivery === "queued" &&
+              response.queuedMessage.waitingOn?.kind === "thread-busy"
               ? `Thread ${id} compacting; the message sends when compaction finishes`
               : opts.progress === true
                 ? describeThreadProgressOutcome(id, response)
@@ -675,18 +678,34 @@ export function registerActionsCommands(
       ),
     );
 
+  parent
+    .command("stop [id]")
+    .description("Stop work and release the loaded agent runtime")
+    .option("--self", "Target the current thread (from BB_THREAD_ID)")
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(async (id: string | undefined, opts: ThreadActionOptions) => {
+        const threadId = requireThreadIdOrSelf(id, opts);
+        const result = await createCliBbSdk(getUrl()).threads.stop({
+          threadId,
+        });
+        reportOperation(
+          opts,
+          { ...result, threadId },
+          {
+            complete: `Thread ${threadId} stopped`,
+            inProgress: `Thread ${threadId} is still stopping; check it with bb thread show ${threadId}`,
+          },
+        );
+      }),
+    );
+
   for (const { name, description, method, done } of [
-    {
-      name: "stop",
-      description: "Stop work and release the loaded agent runtime",
-      method: "stop",
-      done: "stopped",
-    },
     {
       name: "compact",
       description: "Request compaction of an idle or errored thread's context",
       method: "compact",
-      done: "context compaction requested",
+      done: "compacted its context",
     },
     {
       name: "clear",
@@ -716,9 +735,18 @@ export function registerActionsCommands(
         action(async (id: string | undefined, opts: ThreadActionOptions) => {
           const threadId = requireThreadIdOrSelf(id, opts);
           const sdk = createCliBbSdk(getUrl());
-          await sdk.threads[method]({ threadId });
-          if (outputJson(opts, { ok: true, threadId })) return;
-          console.log(`Thread ${threadId} ${done}`);
+          const result = await sdk.threads[method]({ threadId });
+          reportOperation(
+            opts,
+            { ...result, threadId },
+            {
+              complete: `Thread ${threadId} ${done}`,
+              inProgress:
+                method === "compact"
+                  ? `Thread ${threadId} context compaction requested`
+                  : `Thread ${threadId} ${done}; the provider is still finishing`,
+            },
+          );
         }),
       );
   }
@@ -747,9 +775,9 @@ async function postThreadMessage(
       mode:
         args.mode === "steer"
           ? "steer-if-active"
-          : args.mode === "auto"
-            ? "auto"
-            : "queue-if-active",
+          : args.mode === "queue"
+            ? "queue-if-active"
+            : args.mode,
       ...(args.model ? { model: args.model } : {}),
       ...(args.permissionMode ? { permissionMode: args.permissionMode } : {}),
       ...(args.reasoningLevel ? { reasoningLevel: args.reasoningLevel } : {}),
@@ -783,8 +811,8 @@ async function withRestoreEnvironmentHint(
   return new CliExitError(error.message, 1, {
     code: parsed.data.code,
     hint: thread.canRestoreEnvironment
-      ? `Its workspace was removed. Restore it with \`bb thread restore-environment ${threadId}\`, then send again.`
-      : "Its workspace was removed and its environment provider cannot restore it. Start a new thread to continue.",
+      ? `Its environment was removed. Restore it with \`bb thread restore-environment ${threadId}\`, then send again.`
+      : "Its environment was removed and its provider cannot restore it. Start a new thread to continue.",
   });
 }
 
@@ -824,7 +852,7 @@ function describeThreadProgressOutcome(
   ) {
     return `Thread ${threadId} progress update held; it goes with the thread's next turn`;
   }
-  return `Not held as progress because the sender is not a child of ${threadId}. ${describeThreadTellOutcome(threadId, response)}`;
+  return `Not held as progress; bb took it as an ordinary message. ${describeThreadTellOutcome(threadId, response)}`;
 }
 
 function describeThreadTellOutcome(
@@ -837,9 +865,11 @@ function describeThreadTellOutcome(
     // same reason for the row afterwards.
     return `Thread ${threadId} message queued (${describeQueueWait(response.queuedMessage)}); it dispatches when that clears`;
   }
-  return response.mode === "steer"
-    ? `Thread ${threadId} steered`
-    : `Thread ${threadId} updated`;
+  if (response.mode === "steer") return `Thread ${threadId} steered`;
+  if (response.mode === "steer-if-supported") {
+    return `Thread ${threadId} messaged; a running turn takes it without interrupting the agent's work`;
+  }
+  return `Thread ${threadId} updated`;
 }
 
 /**
@@ -875,7 +905,7 @@ export function describeQueueWait(row: {
     case "turn-starting":
       return "waiting for the current turn to start";
     case "provisioning":
-      return "waiting for the workspace";
+      return "waiting for the environment";
     case "host-offline":
       return `waiting for ${waitingOn.hostName} to reconnect`;
     case "interaction":
@@ -891,25 +921,21 @@ export function describeQueueWait(row: {
   }
 }
 
-function resolveSenderThreadId(targetThreadId: string): string | undefined {
-  const senderThreadId = resolveContextThreadId();
-  if (!senderThreadId || senderThreadId === targetThreadId) {
-    return undefined;
-  }
-  return senderThreadId;
-}
-
 function resolveThreadMessageMode(
   value: string | undefined,
+  senderThreadId: string | undefined,
 ): ThreadTellDeliveryMode {
-  if (value === undefined) return "steer";
+  if (value === undefined) {
+    return senderThreadId === undefined ? "steer" : "steer-if-supported";
+  }
   const normalized = value.trim().toLowerCase();
   if (normalized === "steer") return "steer";
   if (normalized === "steer-if-active") return "steer";
   if (normalized === "queue") return "queue";
   if (normalized === "queue-if-active") return "queue";
   if (normalized === "auto") return "auto";
+  if (normalized === "steer-if-supported") return "steer-if-supported";
   throw new Error(
-    `Invalid message mode '${value}'. Expected 'queue', 'steer', or 'auto'.`,
+    `Invalid message mode '${value}'. Expected 'queue', 'steer', 'steer-if-supported', or 'auto'.`,
   );
 }

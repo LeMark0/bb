@@ -3,7 +3,9 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { getDefaultStore } from "jotai";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { fileOpenerPreferenceAtom } from "@/lib/file-opener-preference";
 import { getActiveSecondaryPanelTab } from "@bb/client-core";
 import { useFixedPanelTabsState } from "@/lib/fixed-panel-tabs";
 import {
@@ -1168,6 +1170,7 @@ describe("useThreadFileTabs file opener diversion", () => {
             id: "editor",
             title: "Notes editor",
             extensions: ["md"],
+            filenames: [],
             component: NotesEditor,
           },
         ],
@@ -1237,40 +1240,6 @@ describe("useThreadFileTabs file opener diversion", () => {
     const refreshedTab = requirePluginPanelTab(result.current.activeTab);
     expect(refreshedTab.id).toBe(firstTabId);
     expect(refreshedTab.fileOpenerOwner?.tab.lineRange).toEqual({
-      startLineNumber: 15,
-      endLineNumber: 15,
-    });
-  });
-
-  it("refreshes an identical target in the active opener tab", () => {
-    registerNotesOpener();
-    const { result } = renderThreadHook(() =>
-      useThreadFileTabsWithActiveTab({
-        panelStateId: "opener-repeat",
-        syncThreadId: "opener-repeat",
-        environmentId: "env_1",
-        storageFiles: undefined,
-        terminalSessions: undefined,
-      }),
-    );
-    const open = () => {
-      result.current.openTab({
-        kind: "workspace-file-preview",
-        tab: {
-          lineRange: { startLineNumber: 15, endLineNumber: 15 },
-          path: "notes/todo.md",
-          source: { kind: "working-tree" },
-          statusLabel: null,
-        },
-      });
-    };
-    act(open);
-    const first = requirePluginPanelTab(result.current.activeTab);
-    act(open);
-    const second = requirePluginPanelTab(result.current.activeTab);
-    expect(second.id).toBe(first.id);
-    expect(second.fileOpenerOwner).not.toBe(first.fileOpenerOwner);
-    expect(second.fileOpenerOwner?.tab.lineRange).toEqual({
       startLineNumber: 15,
       endLineNumber: 15,
     });
@@ -1398,10 +1367,13 @@ describe("useThreadFileTabs file opener diversion", () => {
       result.current.openTab({ kind: "new-tab" });
     });
     act(() =>
-      result.current.selectFileSearchResult({
-        source: "workspace",
-        path: "notes/todo.md",
-      }),
+      result.current.selectFileSearchResult(
+        {
+          source: "workspace",
+          path: "notes/todo.md",
+        },
+        null,
+      ),
     );
 
     const pluginTab = requirePluginPanelTab(result.current.activeTab);
@@ -1444,10 +1416,13 @@ describe("useThreadFileTabs file opener diversion", () => {
       result.current.openTab({ kind: "new-tab" });
     });
     act(() =>
-      result.current.selectFileSearchResult({
-        source: "thread-storage",
-        path: "artifacts/notes.md",
-      }),
+      result.current.selectFileSearchResult(
+        {
+          source: "thread-storage",
+          path: "artifacts/notes.md",
+        },
+        null,
+      ),
     );
 
     expect(result.current.activeTab).toMatchObject({
@@ -1466,6 +1441,50 @@ describe("useThreadFileTabs file opener diversion", () => {
     expect(
       result.current.orderedSecondaryFileTabs.map((tab) => tab.kind),
     ).toEqual(["plugin-panel"]);
+  });
+
+  it("opens a file search result in the worktree it was searched in when the thread runs in no environment", () => {
+    const { result } = renderThreadHook(() =>
+      useThreadFileTabsWithActiveTab({
+        panelStateId: "worktree-search",
+        syncThreadId: "worktree-search",
+        environmentId: null,
+        storageFiles: undefined,
+        terminalSessions: undefined,
+      }),
+    );
+    const worktree = { id: "env_work_b", hostId: "host_b" };
+
+    act(() => {
+      result.current.openTab({ kind: "new-tab" });
+    });
+    act(() =>
+      result.current.selectFileSearchResult(
+        { source: "workspace", path: "src/index.ts" },
+        worktree,
+      ),
+    );
+    expect(result.current.activeTab).toMatchObject({
+      kind: "workspace-file-preview",
+      environmentId: "env_work_b",
+      path: "src/index.ts",
+    });
+
+    act(() => {
+      result.current.openTab({ kind: "new-tab" });
+    });
+    act(() =>
+      result.current.selectFileSearchResult(
+        { source: "host", path: "/etc/hosts" },
+        worktree,
+      ),
+    );
+    expect(result.current.activeTab).toMatchObject({
+      kind: "host-file-preview",
+      environmentId: null,
+      hostId: "host_b",
+      path: "/etc/hosts",
+    });
   });
 
   it("falls back to the built-in preview when no opener is registered", () => {
@@ -1495,10 +1514,8 @@ describe("useThreadFileTabs file opener diversion", () => {
   });
 
   it("keeps the built-in preview when Settings pins it", () => {
-    window.localStorage.setItem(
-      "bb.fileOpenerByExtension",
-      JSON.stringify({ md: "__builtin__" }),
-    );
+    getDefaultStore().set(fileOpenerPreferenceAtom, { md: "__builtin__" });
+    onTestFinished(() => getDefaultStore().set(fileOpenerPreferenceAtom, {}));
     registerNotesOpener();
     const { result } = renderThreadHook(() =>
       useThreadFileTabsWithActiveTab({

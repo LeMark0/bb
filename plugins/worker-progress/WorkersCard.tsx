@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import type {
   ThreadTimelinePendingTodoItemStatus,
   ThreadTimelinePendingTodos,
@@ -16,6 +10,7 @@ import {
   activityTextClass,
   type ActivityRowState,
 } from "@bb/shared-ui/activity-row-styles";
+import { ActivityMotion } from "@bb/shared-ui/activity-motion";
 import { CONTEXT_CARD_CLASS } from "@bb/shared-ui/chrome-style-tokens";
 import { REDUCED_MOTION_QUERY } from "@bb/shared-ui/hooks/use-media-query";
 import {
@@ -72,7 +67,7 @@ const STATE_TEXT_CLASS: Record<WorkerState, string> = {
 };
 
 const STATE_DOT_CLASS: Record<WorkerState, string> = {
-  working: "bg-foreground motion-safe:animate-pulse",
+  working: "bg-foreground",
   "waiting-approval": "bg-warning-text",
   starting: "bg-muted-foreground",
   "waiting-for-host": "bg-muted-foreground",
@@ -121,7 +116,10 @@ interface RowContext {
 function Elapsed({ activity }: { activity: WorkerActivity }) {
   const now = useNow();
   return (
-    <span aria-hidden="true" className="shrink-0 tabular-nums text-subtle-foreground">
+    <span
+      aria-hidden="true"
+      className="shrink-0 tabular-nums text-subtle-foreground"
+    >
       {elapsedText(activity, now)}
     </span>
   );
@@ -140,7 +138,10 @@ function StatusLine({
   const text = statusLine({ state, updatedAt, lastSeenAt, now });
   if (text === null) return null;
   return (
-    <p aria-hidden="true" className="mt-0.5 truncate pl-3 text-xs text-subtle-foreground">
+    <p
+      aria-hidden="true"
+      className="mt-0.5 truncate pl-3 text-xs text-subtle-foreground"
+    >
       {text}
     </p>
   );
@@ -285,7 +286,13 @@ function StepLine({ prefix, text }: { prefix: "Now" | "Next"; text: string }) {
   );
 }
 
-function WorkerRow({ node, context }: { node: WorkerNode; context: RowContext }) {
+function WorkerRow({
+  node,
+  context,
+}: {
+  node: WorkerNode;
+  context: RowContext;
+}) {
   const { snapshot } = context;
   const { entry } = node;
   const {
@@ -304,9 +311,14 @@ function WorkerRow({ node, context }: { node: WorkerNode; context: RowContext })
         {rowSentence({ name: displayName, state, request, activity, plan })}
       </p>
       <div className="flex min-w-0 items-center gap-1.5 text-xs">
-        <span
+        <ActivityMotion
+          motion="pulse"
+          active={state === "working"}
           aria-hidden="true"
-          className={cn("size-1.5 shrink-0 rounded-full", STATE_DOT_CLASS[state])}
+          className={cn(
+            "size-1.5 shrink-0 rounded-full",
+            STATE_DOT_CLASS[state],
+          )}
         />
         <span
           aria-hidden="true"
@@ -374,7 +386,10 @@ function WorkerRow({ node, context }: { node: WorkerNode; context: RowContext })
           aria-hidden="true"
           className="mt-0.5 flex min-w-0 items-center gap-1.5 pl-3 text-xs text-muted-foreground"
         >
-          <span title={activity.detail ?? activity.text} className="min-w-0 truncate">
+          <span
+            title={activity.detail ?? activity.text}
+            className="min-w-0 truncate"
+          >
             {activity.text}
           </span>
           <Elapsed activity={activity} />
@@ -385,14 +400,18 @@ function WorkerRow({ node, context }: { node: WorkerNode; context: RowContext })
           {plan.current.map((step) => (
             <StepLine key={step.id} prefix="Now" text={step.text} />
           ))}
-          {plan.next === null ? null : <StepLine prefix="Next" text={plan.next.text} />}
+          {plan.next === null ? null : (
+            <StepLine prefix="Next" text={plan.next.text} />
+          )}
           <PlanSummary
             plan={plan}
             threadId={entry.id}
             isOpen={isPlanOpen}
             onToggle={() => context.togglePlan(entry.id)}
           />
-          {isPlanOpen ? <FullPlan todos={plan.todos} threadId={entry.id} /> : null}
+          {isPlanOpen ? (
+            <FullPlan todos={plan.todos} threadId={entry.id} />
+          ) : null}
         </>
       ) : null}
       <StatusLine
@@ -404,7 +423,13 @@ function WorkerRow({ node, context }: { node: WorkerNode; context: RowContext })
   );
 }
 
-function NestedWorkers({ node, context }: { node: WorkerNode; context: RowContext }) {
+function NestedWorkers({
+  node,
+  context,
+}: {
+  node: WorkerNode;
+  context: RowContext;
+}) {
   const { shown, collapsedCount } = nestedRows(
     node,
     context.expandedNested.has(node.entry.id),
@@ -417,7 +442,10 @@ function NestedWorkers({ node, context }: { node: WorkerNode; context: RowContex
         const noun = nested === 1 ? "nested worker" : "nested workers";
         const childName = describeWorkerRow(child.entry, context.snapshot).name;
         return (
-          <li key={child.entry.id} className="border-t border-border/60 first:border-t-0">
+          <li
+            key={child.entry.id}
+            className="border-t border-border/60 first:border-t-0"
+          >
             <WorkerRow node={child} context={context} />
             {nested === 0 ? null : (
               <button
@@ -517,7 +545,13 @@ function useRowsBelow(
   return below;
 }
 
-function TopLevelWorker({ node, context }: { node: WorkerNode; context: RowContext }) {
+function TopLevelWorker({
+  node,
+  context,
+}: {
+  node: WorkerNode;
+  context: RowContext;
+}) {
   return (
     <li className="border-t border-border/60 first:border-t-0">
       <WorkerRow node={node} context={context} />
@@ -542,18 +576,25 @@ function WorkersBody({ context }: { context: RowContext }) {
   const scrollOnePage = () => {
     const container = scrollRef.current;
     if (container === null) return;
-    const step = container.clientHeight - (footerRef.current?.offsetHeight ?? 0);
+    const step =
+      container.clientHeight - (footerRef.current?.offsetHeight ?? 0);
     const reachesEnd =
       container.scrollTop + container.clientHeight + step >=
       container.scrollHeight - 1;
     if (reachesEnd) container.focus({ preventScroll: true });
     container.scrollBy({
       top: step,
-      behavior: window.matchMedia(REDUCED_MOTION_QUERY).matches ? "auto" : "smooth",
+      behavior: window.matchMedia(REDUCED_MOTION_QUERY).matches
+        ? "auto"
+        : "smooth",
     });
   };
   return (
-    <div ref={scrollRef} tabIndex={-1} className="max-h-60 overflow-y-auto outline-none">
+    <div
+      ref={scrollRef}
+      tabIndex={-1}
+      className="max-h-60 overflow-y-auto outline-none"
+    >
       <ul className="px-2 py-1">
         {shown.map((node) => (
           <TopLevelWorker key={node.entry.id} node={node} context={context} />
@@ -573,7 +614,11 @@ function WorkersBody({ context }: { context: RowContext }) {
             {foldOpen ? (
               <ul>
                 {folded.map((node) => (
-                  <TopLevelWorker key={node.entry.id} node={node} context={context} />
+                  <TopLevelWorker
+                    key={node.entry.id}
+                    node={node}
+                    context={context}
+                  />
                 ))}
               </ul>
             ) : null}
@@ -609,8 +654,12 @@ export function WorkersCard({
   const toggleId = useId();
   const { triggerRef, collapseRef, onTriggerClick, onCollapseClick } =
     useDisclosureFocusHandoff(isExpanded, onToggle);
-  const [expandedPlans, setExpandedPlans] = useState<ReadonlySet<string>>(new Set());
-  const [expandedNested, setExpandedNested] = useState<ReadonlySet<string>>(new Set());
+  const [expandedPlans, setExpandedPlans] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
+  const [expandedNested, setExpandedNested] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
   const states = workerStates(snapshot);
   const summary = headerSummary(states, snapshot.complete);
   const context: RowContext = {
@@ -628,7 +677,10 @@ export function WorkersCard({
       setExpandedNested((current) => new Set([...current, threadId])),
   };
   return (
-    <section aria-label="Workers" className={cn(CONTEXT_CARD_CLASS, "@container/workers overflow-hidden")}>
+    <section
+      aria-label="Workers"
+      className={cn(CONTEXT_CARD_CLASS, "@container/workers overflow-hidden")}
+    >
       <button
         type="button"
         id={toggleId}
@@ -647,13 +699,23 @@ export function WorkersCard({
           aria-hidden="true"
           className={activityIconClass("active", "size-3.5 shrink-0")}
         />
-        <span className={activityTextClass("active", "min-w-0 flex-1 truncate text-left font-medium")}>
+        <span
+          className={activityTextClass(
+            "active",
+            "min-w-0 flex-1 truncate text-left font-medium",
+          )}
+        >
           {summary}
         </span>
         <PromptStackHoverChevron isExpanded={isExpanded} />
       </button>
       {isExpanded ? (
-        <div id={bodyId} role="region" aria-labelledby={toggleId} className="border-t border-border">
+        <div
+          id={bodyId}
+          role="region"
+          aria-labelledby={toggleId}
+          className="border-t border-border"
+        >
           <WorkersBody context={context} />
           <PromptStackCollapseRow
             buttonRef={collapseRef}

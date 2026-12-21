@@ -1,7 +1,4 @@
-import type {
-  ThreadListEntry,
-  ThreadTimelinePendingTodos,
-} from "@bb/domain";
+import type { ThreadListEntry, ThreadTimelinePendingTodos } from "@bb/domain";
 import type { TimelineRow } from "@bb/server-contract";
 import type { WorkersSdk } from "./workers-store.js";
 
@@ -25,6 +22,7 @@ export function listEntry(
     titleFallback: null,
     sectionId: null,
     status: "active",
+    statusChangedAt: 1,
     parentThreadId: "thr_root",
     parentNotifications: "auto",
     lifecycleOwnerThreadId: null,
@@ -39,7 +37,7 @@ export function listEntry(
     latestAttentionAt: 1,
     createdAt: 1,
     updatedAt: 1,
-    runtime: { displayStatus: overrides.status ?? "active" },
+    runtime: { displayStatus: overrides.status ?? "active", failure: null },
     activity: {
       activeWorkflowCount: 0,
       activeBackgroundAgentCount: 0,
@@ -53,9 +51,12 @@ export function listEntry(
     environmentName: null,
     environmentBranchName: null,
     environmentPath: null,
+    environmentStatus: null,
+    environmentHostLifecycle: null,
     environmentProviderId: null,
     environmentIsWorktree: null,
     environmentWorkspaceDisplayKind: "other",
+    workEnvironmentIds: [],
     ...overrides,
   };
 }
@@ -85,7 +86,10 @@ export function fakeWorkersSdk(args: {
         listCalls.push(query);
         const siblings = args.children[query?.parentThreadId ?? ""] ?? [];
         const offset = query?.offset ?? 0;
-        return siblings.slice(offset, offset + (query?.limit ?? siblings.length));
+        return siblings.slice(
+          offset,
+          offset + (query?.limit ?? siblings.length),
+        );
       },
       timeline: (async (query: { threadId: string }) => {
         timelineCalls.push(query.threadId);
@@ -107,15 +111,23 @@ export function fakeWorkersSdk(args: {
     emitThread(message: Omit<ThreadChangedMessage, "type" | "entity">) {
       subscriptions.forEach((subscription) => {
         if (subscription.event !== "thread:changed") return;
-        if (subscription.threadId !== undefined && subscription.threadId !== message.id) {
+        if (
+          subscription.threadId !== undefined &&
+          subscription.threadId !== message.id
+        ) {
           return;
         }
-        subscription.callback({ type: "changed", entity: "thread", ...message });
+        subscription.callback({
+          type: "changed",
+          entity: "thread",
+          ...message,
+        });
       });
     },
     emitConnection(event: ConnectionEvent) {
       subscriptions.forEach((subscription) => {
-        if (subscription.event === "realtime:connection") subscription.callback(event);
+        if (subscription.event === "realtime:connection")
+          subscription.callback(event);
       });
     },
   };

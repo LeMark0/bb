@@ -108,7 +108,9 @@ async function listLevel(
   const batch = await Promise.all(
     parents
       .slice(0, LIST_CONCURRENCY)
-      .map((parentThreadId) => listChildren(sdk, parentThreadId, budget, signal)),
+      .map((parentThreadId) =>
+        listChildren(sdk, parentThreadId, budget, signal),
+      ),
   );
   const entries = batch.flatMap((listing) => listing.entries);
   const rest = await listLevel(
@@ -152,7 +154,13 @@ export function listWorkerEntries(
   rootThreadId: string,
   signal?: AbortSignal,
 ): Promise<WorkerListing> {
-  return walk(sdk, [rootThreadId], new Set([rootThreadId]), MAX_WORKERS, signal);
+  return walk(
+    sdk,
+    [rootThreadId],
+    new Set([rootThreadId]),
+    MAX_WORKERS,
+    signal,
+  );
 }
 
 export async function readWorkerDetail(
@@ -170,7 +178,10 @@ export async function readWorkerDetail(
 }
 
 function flattenForest(forest: readonly WorkerNode[]): WorkerEntry[] {
-  return forest.flatMap((node) => [node.entry, ...flattenForest(node.children)]);
+  return forest.flatMap((node) => [
+    node.entry,
+    ...flattenForest(node.children),
+  ]);
 }
 
 interface Session {
@@ -268,7 +279,9 @@ export function createWorkersStore(
     current: Session,
     entries: readonly WorkerEntry[],
   ): Map<string, WorkerDetail> => {
-    const wanted = new Set(entries.filter(needsDetail).map((entry) => entry.id));
+    const wanted = new Set(
+      entries.filter(needsDetail).map((entry) => entry.id),
+    );
     [...current.detailSubscriptions.keys()]
       .filter((threadId) => !wanted.has(threadId))
       .forEach((threadId) => stopDetail(current, threadId));

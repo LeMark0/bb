@@ -82,8 +82,7 @@ export function workerPlan(args: {
   return {
     kind: "shared",
     todos,
-    completed: todos.items.filter((item) => item.status === "completed")
-      .length,
+    completed: todos.items.filter((item) => item.status === "completed").length,
     total: todos.items.length,
     current: todos.items.filter((item) => item.status === "in_progress"),
     next: todos.items.find((item) => item.status === "pending") ?? null,
@@ -268,8 +267,12 @@ export function splitWorkerTitle(title: string): {
   };
 }
 
-export function workerTitle(entry: Pick<WorkerEntry, "title" | "titleFallback">) {
-  return nonEmpty(entry.title) ?? nonEmpty(entry.titleFallback) ?? "Untitled thread";
+export function workerTitle(
+  entry: Pick<WorkerEntry, "title" | "titleFallback">,
+) {
+  return (
+    nonEmpty(entry.title) ?? nonEmpty(entry.titleFallback) ?? "Untitled thread"
+  );
 }
 
 export interface WorkerNode {

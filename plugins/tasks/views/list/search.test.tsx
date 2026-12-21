@@ -4,7 +4,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import type { Task } from "../../shared/contract.js";
 import { LIST_PREFERENCE_STORAGE_KEY } from "./list-preference.js";
-import { labelsByProject, makeTask, rpcInput } from "../../test-fixtures.js";
+import {
+  labelsByProject,
+  makeTask,
+  matchingTasks,
+  rpcInput,
+} from "../../test-fixtures.js";
 
 window.ResizeObserver ??= class {
   observe() {}
@@ -28,14 +33,18 @@ const project = {
   id: PROJECT_ID,
   name: "Synthetic",
   prefix: "SYN",
-  nextTaskNumber: 4,
+  nextTaskNumber: 8,
   color: "blue",
   folderId: null,
   linkedBbProjectId: null,
   createdAt: "2026-07-15T00:00:00.000Z",
 };
 
-function task(number: number, title: string): Task {
+function task(
+  number: number,
+  title: string,
+  overrides: Partial<Task> = {},
+): Task {
   return makeTask({
     id: `01HZZZZZZZZZZZZZZZZZZZZZT${number}`,
     projectId: PROJECT_ID,
@@ -43,18 +52,21 @@ function task(number: number, title: string): Task {
     key: `SYN-${number}`,
     title,
     position: number,
+    ...overrides,
   });
 }
 
-const everyTask = [
-  task(1, "Deploy runbook"),
-  task(2, "Rotate keys"),
-  task(3, "Deploy checklist"),
-];
+const runbook = task(1, "Deploy runbook");
+const rotate = task(2, "Rotate keys");
+const checklist = task(3, "Deploy checklist", { status: "done" });
+const notes = task(4, "Release notes", {
+  description: "Agree the deploy window",
+});
+const everyTask = [runbook, rotate, checklist, notes];
 
 function renderList(
-  calls: Record<string, unknown>[],
-  resultsBySearch: Record<string, Task[]>,
+  tasks: readonly Task[],
+  calls: Record<string, unknown>[] = [],
   subPath = "all",
 ) {
   return renderSlot(
@@ -69,10 +81,8 @@ function renderList(
         labelsByProject: labelsByProject([]),
         listTaskCardMeta: () => ({ cards: [] }),
         listAllTasks: (raw: unknown) => {
-          const input = rpcInput(raw);
-          calls.push(input);
-          const search = typeof input.search === "string" ? input.search : "";
-          return { tasks: resultsBySearch[search] ?? [] };
+          calls.push(rpcInput(raw));
+          return { tasks: matchingTasks(tasks, raw) };
         },
       },
     },
@@ -83,8 +93,12 @@ function searchBox(slot: ReturnType<typeof renderList>) {
   return slot.getByRole("searchbox", { name: "Search tasks" });
 }
 
+function row(slot: ReturnType<typeof renderList>, key: string) {
+  return slot.container.querySelector<HTMLElement>(`[data-task-key="${key}"]`);
+}
+
 describe("Tasks list search", () => {
-  it("asks the server for matches within the active filters", async () => {
+  it("should match every term across key, title and description within the filters, without a server search", async () => {
     window.localStorage.setItem(
       LIST_PREFERENCE_STORAGE_KEY,
       JSON.stringify({
@@ -93,22 +107,21 @@ describe("Tasks list search", () => {
       }),
     );
     const calls: Record<string, unknown>[] = [];
-    const slot = renderList(calls, {
-      "": everyTask,
-      deploy: [everyTask[0]!, everyTask[2]!],
-    });
+    const slot = renderList(everyTask, calls);
     await slot.findByText("Rotate keys");
 
     fireEvent.change(searchBox(slot), { target: { value: "  deploy " } });
 
     await waitFor(() => expect(slot.queryByText("Rotate keys")).toBeNull());
     expect(slot.getByText("Deploy runbook")).toBeTruthy();
-    expect(slot.getByText("Deploy checklist")).toBeTruthy();
-    await waitFor(() =>
-      expect(calls).toContainEqual(
-        expect.objectContaining({ search: "deploy", statuses: ["todo"] }),
-      ),
-    );
+    expect(slot.getByText("Release notes")).toBeTruthy();
+    expect(slot.queryByText("Deploy checklist")).toBeNull();
+
+    fireEvent.change(searchBox(slot), { target: { value: "deploy WINDOW" } });
+
+    await waitFor(() => expect(slot.queryByText("Deploy runbook")).toBeNull());
+    expect(slot.getByText("Release notes")).toBeTruthy();
+    expect(calls.some((input) => "search" in input)).toBe(false);
 
     fireEvent.keyDown(searchBox(slot), { key: "Escape" });
 
@@ -116,20 +129,44 @@ describe("Tasks list search", () => {
     expect(await slot.findByText("Rotate keys")).toBeTruthy();
   });
 
-  it("keeps a server match whose letters only differ by non-ASCII case", async () => {
-    const greek = task(4, "ΟΣ");
-    const slot = renderList([], { "": everyTask, Σ: [greek] });
+  it("should show a matching sub-task under its muted parent and count only the match", async () => {
+    const parent = task(5, "Quarterly plan");
+    const child = task(6, "Budget review", {
+      parentTaskId: parent.id,
+      description: "Finance sign-off",
+    });
+    const sibling = task(7, "Hiring", { parentTaskId: parent.id });
+    const slot = renderList([...everyTask, parent, child, sibling]);
+    await slot.findByText("Quarterly plan");
+    expect(row(slot, child.key)).toBeNull();
+
+    fireEvent.change(searchBox(slot), { target: { value: "finance" } });
+
+    await waitFor(() => expect(row(slot, child.key)).not.toBeNull());
+    expect(row(slot, parent.key)?.className).toContain("opacity-50");
+    expect(row(slot, sibling.key)).toBeNull();
+    expect(row(slot, runbook.key)).toBeNull();
+    expect(slot.getByText("1 task")).toBeTruthy();
+
+    fireEvent.change(searchBox(slot), { target: { value: "quarterly" } });
+
+    await waitFor(() => expect(row(slot, child.key)).toBeNull());
+    expect(row(slot, parent.key)?.className).not.toContain("opacity-50");
+  });
+
+  it("should match non-ASCII letters as typed", async () => {
+    const greek = task(5, "ΟΣ");
+    const slot = renderList([...everyTask, greek]);
     await slot.findByText("Rotate keys");
 
     fireEvent.change(searchBox(slot), { target: { value: "Σ" } });
 
     expect(await slot.findByText("ΟΣ")).toBeTruthy();
-    expect(slot.queryByText("No tasks match “Σ”")).toBeNull();
+    await waitFor(() => expect(slot.queryByText("Rotate keys")).toBeNull());
   });
 
-  it("explains an empty result and clears the search from it", async () => {
-    const calls: Record<string, unknown>[] = [];
-    const slot = renderList(calls, { "": everyTask, nothing: [] });
+  it("should explain an empty result and clear the search from it", async () => {
+    const slot = renderList(everyTask);
     await slot.findByText("Rotate keys");
 
     fireEvent.change(searchBox(slot), { target: { value: "nothing" } });
@@ -138,22 +175,22 @@ describe("Tasks list search", () => {
 
     expect(searchBox(slot)).toHaveProperty("value", "");
     expect(await slot.findByText("Rotate keys")).toBeTruthy();
-    expect(calls.at(-1)).not.toHaveProperty("search");
   });
 
-  it("keeps each list's search when the list is opened again", async () => {
-    const results = { "": everyTask, rotate: [everyTask[1]!] };
-    const first = renderList([], results);
+  it("should keep each list's search when the list is opened again", async () => {
+    const first = renderList(everyTask);
+    await first.findByText("Rotate keys");
     fireEvent.change(searchBox(first), { target: { value: "rotate" } });
     first.lifecycle.unmount();
 
-    const reopened = renderList([], results);
+    const reopened = renderList(everyTask);
     expect(searchBox(reopened)).toHaveProperty("value", "rotate");
     expect(await reopened.findByText("Rotate keys")).toBeTruthy();
     expect(reopened.queryByText("Deploy runbook")).toBeNull();
     reopened.lifecycle.unmount();
 
-    const project = renderList([], results, PROJECT_ID);
-    expect(searchBox(project)).toHaveProperty("value", "");
+    const projectList = renderList(everyTask, [], PROJECT_ID);
+    expect(searchBox(projectList)).toHaveProperty("value", "");
+    expect(await projectList.findByText("Deploy runbook")).toBeTruthy();
   });
 });

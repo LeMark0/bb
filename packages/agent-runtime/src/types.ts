@@ -32,8 +32,22 @@ export interface AgentRuntimeContributedEnvEntry {
   value: string | { serverPath: string };
   source:
     | { plugin: string }
-    | { core: "machine-git" | "machine-environment" | "project-environment" };
+    | {
+        core:
+          | "machine-git"
+          | "machine-environment"
+          | "project-environment"
+          | "thread-token";
+      };
   reason: string;
+  recordValue: boolean;
+}
+
+export interface AgentRuntimeMcpServer {
+  name: string;
+  url: string | { serverPath: string };
+  headers: Record<string, string>;
+  source: { plugin: string };
 }
 
 export type AgentRuntimeExecutionOptions = RuntimeThreadExecutionOptions;
@@ -59,8 +73,6 @@ export interface AgentRuntimeProcessExitInfo {
 export interface AgentRuntimeOptions {
   workspacePath: string;
 
-  additionalWorkspaceWriteRoots?: readonly string[];
-
   env?: Record<string, string>;
 
   shellEnv?: AgentRuntimeShellEnvironment;
@@ -83,6 +95,7 @@ export interface AgentRuntimeOptions {
 
   onInteractiveRequest?: (
     request: PendingInteractionCreate,
+    signal: AbortSignal,
   ) => Promise<PendingInteractionResolution>;
 
   onStderr?: (line: string, threadId?: string) => void;
@@ -123,6 +136,8 @@ export interface EnsureProviderArgs {
 }
 
 export interface StartThreadArgs {
+  additionalDirectories: readonly string[];
+  additionalWorkspaceWriteRoots: readonly string[];
   bridgeLaunch: AgentRuntimeBridgeLaunch;
   skillRoots?: readonly AgentRuntimeSkillRoot[];
   environmentId: string;
@@ -135,6 +150,7 @@ export interface StartThreadArgs {
   options: AgentRuntimeExecutionOptions;
   instructions?: string;
   dynamicTools?: DynamicTool[];
+  mcpServers?: readonly AgentRuntimeMcpServer[];
   instructionMode?: InstructionMode;
   fork?: {
     sourceProviderThreadId: string;
@@ -147,6 +163,8 @@ export interface StartThreadResult {
 }
 
 interface PrepareThreadRewindArgs {
+  additionalDirectories: readonly string[];
+  additionalWorkspaceWriteRoots: readonly string[];
   bridgeLaunch: AgentRuntimeBridgeLaunch;
   skillRoots?: readonly AgentRuntimeSkillRoot[];
   environmentId: string;
@@ -160,6 +178,7 @@ interface PrepareThreadRewindArgs {
   options: AgentRuntimeExecutionOptions;
   instructions?: string;
   dynamicTools?: DynamicTool[];
+  mcpServers?: readonly AgentRuntimeMcpServer[];
   instructionMode?: InstructionMode;
 }
 
@@ -172,17 +191,21 @@ interface DiscardThreadRewindArgs {
 }
 
 export interface ResumeThreadArgs {
+  additionalDirectories: readonly string[];
+  additionalWorkspaceWriteRoots: readonly string[];
   bridgeLaunch: AgentRuntimeBridgeLaunch;
   skillRoots?: readonly AgentRuntimeSkillRoot[];
   environmentId: string;
   threadId: string;
   projectId?: string;
   providerThreadId: string;
+  providerThreadPrompted: boolean;
   providerId: string;
   contributedEnv?: readonly AgentRuntimeContributedEnvEntry[];
   options: AgentRuntimeExecutionOptions;
   instructions?: string;
   dynamicTools?: DynamicTool[];
+  mcpServers?: readonly AgentRuntimeMcpServer[];
   instructionMode?: InstructionMode;
 }
 
@@ -191,6 +214,8 @@ export interface ResumeThreadResult {
 }
 
 export interface RunTurnArgs {
+  additionalDirectories: readonly string[];
+  additionalWorkspaceWriteRoots: readonly string[];
   threadId: string;
   input: PromptInput[];
   clientRequestId: ClientTurnRequestId;
@@ -202,11 +227,14 @@ export interface RunTurnArgs {
 export type RunTurnResult = { status: "started" } | { status: "unconfirmed" };
 
 export interface SteerTurnArgs {
+  additionalDirectories: readonly string[];
+  additionalWorkspaceWriteRoots: readonly string[];
   threadId: string;
   expectedTurnId: string;
   input: PromptInput[];
   clientRequestId: ClientTurnRequestId;
   options: AgentRuntimeExecutionOptions;
+  interrupt: boolean;
   contributedEnv?: readonly AgentRuntimeContributedEnvEntry[];
   instructions?: string;
 }
@@ -266,6 +294,14 @@ export interface ReapIdleProviderSessionsResult {
   reapedSessions: ReapedIdleProviderSession[];
 }
 
+export interface ReconfigureSkillRootsArgs {
+  skillRoots: readonly AgentRuntimeSkillRoot[];
+}
+
+export interface ReconfigureSkillRootsResult {
+  appliedToEveryProvider: boolean;
+}
+
 export interface RenameThreadArgs {
   threadId: string;
   title: string;
@@ -273,6 +309,11 @@ export interface RenameThreadArgs {
 
 interface ClearThreadGoalArgs {
   threadId: string;
+}
+
+interface StopBackgroundTaskArgs {
+  threadId: string;
+  itemId: string;
 }
 
 interface ArchiveThreadArgs {
@@ -294,19 +335,24 @@ export interface ListModelsArgs {
   providerId: string;
   bridgeLaunch: AgentRuntimeBridgeLaunch;
   cwd?: string;
-  contributedEnv?: readonly AgentRuntimeContributedEnvEntry[];
+  contributedEnv: readonly AgentRuntimeContributedEnvEntry[];
 }
 
 export interface ListCommandsArgs {
   providerId: string;
   bridgeLaunch: AgentRuntimeBridgeLaunch;
   cwd: string;
+  contributedEnv: readonly AgentRuntimeContributedEnvEntry[];
 }
 
-interface ProviderMaintenanceArgs {
+interface ProviderUsageArgs {
   providerId: string;
   bridgeLaunch: AgentRuntimeBridgeLaunch;
   cwd?: string;
+}
+
+interface ProviderMaintenanceArgs extends ProviderUsageArgs {
+  contributedEnv: readonly AgentRuntimeContributedEnvEntry[];
 }
 
 interface ProviderInstallationStatusArgs extends ProviderMaintenanceArgs {
@@ -335,6 +381,10 @@ export interface AgentRuntime {
 
   clearThreadGoal(args: ClearThreadGoalArgs): Promise<{ cleared: boolean }>;
 
+  stopBackgroundTask(
+    args: StopBackgroundTaskArgs,
+  ): Promise<{ stopped: boolean }>;
+
   renameThread(args: RenameThreadArgs): Promise<void>;
 
   archiveThread(args: ArchiveThreadArgs): Promise<void>;
@@ -350,7 +400,7 @@ export interface AgentRuntime {
 
   providerHealth(args: ProviderMaintenanceArgs): Promise<ProviderHealthResult>;
 
-  providerUsage(args: ProviderMaintenanceArgs): Promise<ProviderUsageResult>;
+  providerUsage(args: ProviderUsageArgs): Promise<ProviderUsageResult>;
 
   providerInstallationStatus(
     args: ProviderInstallationStatusArgs,
@@ -382,6 +432,10 @@ export interface AgentRuntime {
   getLiveThreadIds(): string[];
 
   hasOpenBackgroundWork(): boolean;
+
+  reconfigureSkillRoots(
+    args: ReconfigureSkillRootsArgs,
+  ): Promise<ReconfigureSkillRootsResult>;
 
   listOpenBackgroundWork(): RuntimeOpenBackgroundWork[];
 

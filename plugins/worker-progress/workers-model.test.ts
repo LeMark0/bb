@@ -25,7 +25,7 @@ function entry(overrides: Partial<WorkerEntry> & { id: string }): WorkerEntry {
     titleFallback: null,
     parentThreadId: "thr_root",
     status: "active",
-    runtime: { displayStatus: "active" },
+    runtime: { displayStatus: "active", failure: null },
     hasPendingInteraction: false,
     createdAt: 1,
     updatedAt: 1,
@@ -133,7 +133,13 @@ function item(
   status: ThreadTimelinePendingTodoItem["status"],
   after: number[] = [],
 ): ThreadTimelinePendingTodoItem {
-  return { id: `step-${position}`, text: `Step ${position}`, status, position, after };
+  return {
+    id: `step-${position}`,
+    text: `Step ${position}`,
+    status,
+    position,
+    after,
+  };
 }
 
 function todos(
@@ -167,7 +173,10 @@ describe("workerState", () => {
         "error",
       ] as const
     ).map((displayStatus) =>
-      workerState(entry({ id: "w", runtime: { displayStatus } }), "live"),
+      workerState(
+        entry({ id: "w", runtime: { displayStatus, failure: null } }),
+        "live",
+      ),
     );
     expect(states).toEqual([
       "starting",
@@ -287,7 +296,10 @@ describe("workerTurn", () => {
   it("falls back to commentary timed from when it was posted, not from the new command", () => {
     const turn = workerTurn([
       userRow(10),
-      assistantRow(11, "Checking the zod version and form validation.\n\nMore later."),
+      assistantRow(
+        11,
+        "Checking the zod version and form validation.\n\nMore later.",
+      ),
       commandRow(40),
     ]);
     expect(turn.activity).toEqual({
@@ -365,7 +377,9 @@ describe("workerTurn", () => {
 
 describe("splitWorkerTitle", () => {
   it("separates the worker name from its subject after a tracker key", () => {
-    expect(splitWorkerTitle("Cr-34 · Сатор Арепыч · coordinator-progress-1")).toEqual({
+    expect(
+      splitWorkerTitle("Cr-34 · Сатор Арепыч · coordinator-progress-1"),
+    ).toEqual({
       name: "Сатор Арепыч",
       subject: "coordinator-progress-1",
     });
