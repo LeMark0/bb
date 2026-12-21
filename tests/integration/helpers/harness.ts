@@ -25,14 +25,23 @@ import {
   createHostDaemonApp,
   loadHostIdentity,
   persistHostId,
+  persistServerRoutes,
+  readPersistedServerRoutes,
+  ServerRouteResolver,
   type HostDaemon,
   type HostDaemonApp,
 } from "@bb/host-daemon/test";
 import { createLifecycleDedupers } from "../../../apps/server/src/lifecycle-dedupers.js";
 import { createApp } from "../../../apps/server/src/server.js";
+import {
+  createAccessService,
+  readOrCreateAccessSigningKey,
+  readOrCreateLocalAccessToken,
+} from "../../../apps/server/src/services/access/access-service.js";
 import { createAiServiceRegistry } from "../../../apps/server/src/services/ai/ai-service-registry.js";
 import { PendingInteractionLifecycle } from "../../../apps/server/src/services/interactions/pending-interactions.js";
 import { createMachineAuthService } from "../../../apps/server/src/services/machine-auth.js";
+import { createThreadTokens } from "../../../apps/server/src/services/threads/thread-tokens.js";
 import {
   createProviderRegistryService,
   type ProviderRegistryService,
@@ -53,7 +62,7 @@ import { createScheduledAppUpdateService } from "../../../apps/server/src/servic
 import { createAppUpdateSendHold } from "../../../apps/server/src/services/system/app-update-send-hold.js";
 import { createCliCommandService } from "../../../apps/server/src/services/system/cli-command.js";
 import { createAppVersionService } from "../../../apps/server/src/services/system/app-version.js";
-import { createProviderNativeRootsCache } from "../../../apps/server/src/services/providers/native-roots.js";
+import { createProjectSkillIndexCache } from "../../../apps/server/src/services/skills/skill-listing.js";
 import { createProviderLiveCommandsCache } from "../../../apps/server/src/services/providers/provider-live-commands.js";
 import { createBbAppManagedConfigReloader } from "../../../apps/server/src/services/system/bb-app-managed-config.js";
 import { createNoopTelemetryService } from "../../../apps/server/src/services/system/telemetry.js";
@@ -104,6 +113,7 @@ const testLogger: ServerLogger = {
 export interface RunningTestServer {
   sweepEnvironments(): Promise<void>;
   baseUrl: string;
+  localAuthorization: string;
   close(): Promise<void>;
   config: ServerRuntimeConfig;
   db: DbConnection;
@@ -225,7 +235,6 @@ async function startIntegrationServer(
     hostDaemonPort: 3001,
     inheritedSkillsRootPaths: [],
     marketplaceUrl: "https://marketplace.invalid/marketplace.json",
-    connectGateKeysUrl: "https://gate-keys.invalid/bb-connect-gate-keys.json",
     appUrl: "https://bb.example.test",
     serverPort: 0,
     sharedSkillRoots: { user: [], project: [] },
@@ -246,6 +255,10 @@ async function startIntegrationServer(
     logger: testLogger,
   });
   await machineAuth.ensureReady();
+  const threadTokens = await createThreadTokens({
+    dataDir: serverDataDir,
+    db,
+  });
   const lifecycleDedupers = createLifecycleDedupers();
   const bbAppManagedConfig = await createBbAppManagedConfigReloader({
     config,
@@ -267,6 +280,7 @@ async function startIntegrationServer(
     lifecycleDedupers,
     logger: testLogger,
     machineAuth,
+    threadTokens,
     providerRegistry,
     pluginHostArtifacts,
     aiServices,
@@ -307,6 +321,7 @@ async function startIntegrationServer(
         lifecycleDedupers,
         logger: testLogger,
         machineAuth,
+        threadTokens,
         pendingInteractions,
         pluginHostArtifacts,
         providerRegistry,
@@ -328,6 +343,11 @@ async function startIntegrationServer(
     },
   });
   const serverDeps = {
+    access: createAccessService({
+      db,
+      localToken: await readOrCreateLocalAccessToken(serverDataDir),
+      signingKey: await readOrCreateAccessSigningKey(serverDataDir),
+    }),
     appUpdate,
     cliCommand: createCliCommandService({
       env: {},
@@ -342,7 +362,7 @@ async function startIntegrationServer(
     appVersion,
     bbAppManagedConfig,
     providerRegistry,
-    providerNativeRoots: createProviderNativeRootsCache(),
+    projectSkillIndexes: createProjectSkillIndexCache(),
     providerLiveCommands: createProviderLiveCommandsCache(),
     pluginHostArtifacts,
     aiServices,
@@ -352,6 +372,7 @@ async function startIntegrationServer(
     lifecycleDedupers,
     logger: testLogger,
     machineAuth,
+    threadTokens,
     pendingInteractions,
     sharedPorts,
     skillTreeRegistry,
@@ -407,6 +428,7 @@ async function startIntegrationServer(
   return {
     sweepEnvironments: () => sweepProviderLifecycles(serverDeps),
     baseUrl,
+    localAuthorization: `Bearer ${await readOrCreateLocalAccessToken(serverDataDir)}`,
     config,
     db,
     hub,
@@ -497,7 +519,13 @@ async function startHarnessDaemon(
       localApiConfig: null,
       logger: testLogger,
       releaseLock,
-      serverUrl,
+      routes: new ServerRouteResolver({
+        anchorUrl: serverUrl,
+        anchorHeaders: {},
+        persisted: await readPersistedServerRoutes(dataDir, testLogger),
+        persist: persistServerRoutes(dataDir),
+        logger: testLogger,
+      }),
     });
     for (
       let attempt = 1;
@@ -630,7 +658,7 @@ export async function createIntegrationHarness(
   try {
     server = await startIntegrationServer(tmpRoot, options);
     const api = createPublicApiClient(server.baseUrl, {
-      fetch: createIntegrationFetch(),
+      fetch: createIntegrationFetch(server.localAuthorization),
     });
     if (options.proxyDaemonConnection === true) {
       daemonProxy = await startDaemonConnectionProxy(server.baseUrl);

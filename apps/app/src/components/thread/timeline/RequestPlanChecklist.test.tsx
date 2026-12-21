@@ -43,9 +43,7 @@ describe("RequestPlanChecklist", () => {
       "step",
       null,
     ]);
-    expect(
-      items[1]?.querySelector(".animate-spin.motion-reduce\\:animate-none"),
-    ).not.toBeNull();
+    expect(items[1]?.querySelector('[data-motion="spin"]')).not.toBeNull();
     expect(screen.queryByText(/with 1 of 3 steps done/)).toBeNull();
   });
 
@@ -60,7 +58,7 @@ describe("RequestPlanChecklist", () => {
         <RequestPlanChecklist plan={plan(turnStatus)} />,
       );
 
-      expect(container.querySelector(".animate-spin")).toBeNull();
+      expect(container.querySelector('[data-motion="spin"]')).toBeNull();
       expect(stepItems().map((item) => item.dataset.planStepStatus)).toEqual([
         "completed",
         "active",
@@ -169,7 +167,9 @@ describe("RequestPlanChecklist", () => {
       ),
     ).toEqual([true, false, false]);
     expect(
-      stepItems().map((item) => item.querySelector(".animate-spin") !== null),
+      stepItems().map(
+        (item) => item.querySelector('[data-motion="spin"]') !== null,
+      ),
     ).toEqual([true, true, false]);
   });
 

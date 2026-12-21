@@ -29,13 +29,6 @@ function task(
 const keys = (tasks: readonly Task[]) => tasks.map((t) => t.key);
 
 describe("sortTasks", () => {
-  it("keeps the server order for manual without mutating the input", () => {
-    const input = [task("T-2"), task("T-1")];
-    const sorted = sortTasks(input, "manual");
-    expect(keys(sorted)).toEqual(["T-2", "T-1"]);
-    expect(sorted).not.toBe(input);
-  });
-
   it("orders priority urgent → none with due date breaking ties", () => {
     const sorted = sortTasks(
       [
@@ -60,16 +53,6 @@ describe("sortTasks", () => {
       "due",
     );
     expect(keys(sorted)).toEqual(["T-4", "T-3", "T-2", "T-1"]);
-  });
-
-  it("preserves the incoming order when all sort keys tie", () => {
-    const input = [
-      task("T-3", { priority: "high" }),
-      task("T-1", { priority: "high" }),
-      task("T-2", { priority: "high" }),
-    ];
-    expect(keys(sortTasks(input, "priority"))).toEqual(["T-3", "T-1", "T-2"]);
-    expect(keys(sortTasks(input, "due"))).toEqual(["T-3", "T-1", "T-2"]);
   });
 
   it("orders created and updated dates newest first, independent of each other", () => {

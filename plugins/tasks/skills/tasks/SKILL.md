@@ -112,7 +112,7 @@ For task dispatch and execution presets, read
 
    Change or remove the marker explicitly. `main set` accepts any thread
    already attached to the task and defaults to the current thread; `main
-clear` leaves every thread attached. Detaching the main thread removes the
+   clear` leaves every thread attached. Detaching the main thread removes the
    marker and never promotes another thread. `bb tasks threads ABC-12` shows
    the marker in its MAIN column and as `isMain` in `--json` output:
 

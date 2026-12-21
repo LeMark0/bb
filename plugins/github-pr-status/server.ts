@@ -1,6 +1,7 @@
 import {
   cliCommand,
   defineCli,
+  experimental_BbHttpError,
   experimental_PluginRpcRefusal,
   PluginCliError,
   type BbPluginApi,
@@ -59,15 +60,6 @@ type Environment = Awaited<
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function httpStatusOf(error: unknown): number | null {
-  return typeof error === "object" &&
-    error !== null &&
-    "status" in error &&
-    typeof error.status === "number"
-    ? error.status
-    : null;
 }
 
 function refuse(message: string): never {
@@ -144,7 +136,8 @@ export default function githubPrStatusPlugin(bb: BbPluginApi): void {
     try {
       return await bb.sdk.environments.get({ environmentId });
     } catch (error) {
-      if (httpStatusOf(error) === 404) return null;
+      if (error instanceof experimental_BbHttpError && error.status === 404)
+        return null;
       throw error;
     }
   }
@@ -638,11 +631,22 @@ export default function githubPrStatusPlugin(bb: BbPluginApi): void {
   }
   for (const event of ["thread.idle", "thread.failed"] as const) {
     bb.events.on(event, async ({ thread }) => {
-      const environmentId = thread.environmentId;
-      if (environmentId === null || !store.isWatched(environmentId)) return;
-      if (!store.hasPullRequest(environmentId))
-        store.refresh(environmentId, true);
-      else if (await turnRanGh(thread.id)) store.recheck(environmentId);
+      const environmentIds = [
+        ...(thread.environmentId === null ? [] : [thread.environmentId]),
+        ...thread.workEnvironmentIds,
+      ];
+      let ranGh: boolean | undefined;
+      for (const environmentId of environmentIds) {
+        const watched = store.isWatched(environmentId);
+        if (watched && !store.hasPullRequest(environmentId)) {
+          store.refresh(environmentId, true);
+          continue;
+        }
+        ranGh ??= await turnRanGh(thread.id);
+        if (!ranGh) continue;
+        if (watched) store.recheck(environmentId);
+        else void store.check(environmentId);
+      }
     });
   }
 

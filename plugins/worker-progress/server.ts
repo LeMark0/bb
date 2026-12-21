@@ -25,7 +25,10 @@ async function readDetailsInChunks(
   const chunk = await Promise.allSettled(
     threadIds
       .slice(0, DETAIL_CONCURRENCY)
-      .map(async (threadId) => [threadId, await readWorkerDetail(sdk, threadId)] as const),
+      .map(
+        async (threadId) =>
+          [threadId, await readWorkerDetail(sdk, threadId)] as const,
+      ),
   );
   return [
     ...chunk,
@@ -110,7 +113,10 @@ export default function workerProgressPlugin(bb: BbPluginApi): void {
             },
           ],
           options: {
-            json: { type: "boolean", description: "Emit machine-readable JSON" },
+            json: {
+              type: "boolean",
+              description: "Emit machine-readable JSON",
+            },
           },
           async run(input, ctx) {
             const threadId = input.positionals["thread-id"] ?? ctx.threadId;

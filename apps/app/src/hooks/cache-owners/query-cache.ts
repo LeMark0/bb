@@ -10,6 +10,7 @@ import {
 } from "./thread-list-cache-data";
 import { patchCachedQueryData } from "./cache-effect-utils";
 import { readCachedSidebarBootstrap } from "@/lib/sidebar-bootstrap-cache";
+import { readCompactSidebarNavigation } from "@/hooks/queries/compact-sidebar-pages";
 import type {
   SidebarBootstrapResponse,
   ThreadResponse,
@@ -272,9 +273,10 @@ export function listSidebarNavigationThreads(
 export function getCachedSidebarNavigationThreads(
   queryClient: QueryClient,
 ): ThreadListEntry[] {
-  const navigation = queryClient.getQueryData<SidebarBootstrapResponse>(
-    sidebarNavigationQueryKey(),
-  );
+  const navigation =
+    queryClient.getQueryData<SidebarBootstrapResponse>(
+      sidebarNavigationQueryKey(),
+    ) ?? readCompactSidebarNavigation(queryClient);
   if (!navigation) {
     return [];
   }
@@ -399,6 +401,7 @@ export function optimisticallyInsertThread(
   const queuedWork = thread.queuedMessageCount > 0 ? "waiting" : "none";
   const insertedThread: ThreadListEntry = {
     ...thread,
+    statusChangedAt: thread.createdAt,
     activity: {
       activeWorkflowCount: 0,
       activeBackgroundAgentCount: 0,
@@ -409,6 +412,8 @@ export function optimisticallyInsertThread(
     environmentHostId,
     environmentName: null,
     environmentPath: null,
+    environmentStatus: null,
+    environmentHostLifecycle: null,
     environmentProviderId: null,
     environmentIsWorktree: null,
     environmentWorkspaceDisplayKind: "other",

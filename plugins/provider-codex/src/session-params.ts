@@ -1,12 +1,12 @@
 import { experimental_selectedSkillMentions as selectedSkillMentions } from "@get-bb/plugin-sdk/provider-bridge";
 import {
   jsonValueSchema,
+  type BridgeMcpServer,
   type PermissionEscalation,
   type PromptInput,
   type ReasoningLevel,
   type RuntimePermissionPolicy,
   type ServiceTier,
-  buildShellEnvOverrides,
 } from "@get-bb/plugin-sdk/provider-bridge";
 import fs from "node:fs";
 import path from "node:path";
@@ -54,6 +54,7 @@ export type BbThreadStartParams = ThreadStartParams & {
 
 export type BbThreadForkParams = {
   threadId: string;
+  excludeTurns: boolean;
   lastTurnId?: string | null;
   model?: string | null;
   serviceTier?: string | null;
@@ -491,11 +492,21 @@ export function gitWritableRootsForWorkspace(
   return [...new Set(writableRoots)];
 }
 
+function isCodexWritableRoot(candidatePath: string): boolean {
+  if (process.platform !== "linux") {
+    return true;
+  }
+  const stats = fs.statSync(candidatePath, { throwIfNoEntry: false });
+  return stats === undefined || stats.isDirectory();
+}
+
 function combineWorkspaceWriteRoots(
   roots: readonly string[],
   additionalRoots: readonly string[],
 ): string[] {
-  return [...new Set([...additionalRoots, ...roots])];
+  return [...new Set([...additionalRoots, ...roots])].filter(
+    isCodexWritableRoot,
+  );
 }
 
 export function shouldCaptureWorkspaceWriteGitRoots(
@@ -619,31 +630,27 @@ export function toCodexUserInput(
   return [...chunks, ...selected.values()];
 }
 
-function buildShellEnvironmentPolicyConfig(
-  envVars?: Record<string, string>,
-): Record<string, string> | undefined {
-  if (!envVars) {
-    return undefined;
-  }
-  const config: Record<string, string> = {};
-  for (const [key, value] of Object.entries(buildShellEnvOverrides(envVars))) {
-    config[`shell_environment_policy.set.${key}`] = value;
-  }
-  return Object.keys(config).length > 0 ? config : undefined;
-}
+const BB_CONTEXT_ENV_NAMES = [
+  "BB_PROJECT_ID",
+  "BB_ENVIRONMENT_ID",
+  "BB_THREAD_STORAGE",
+  "BB_CLI",
+  "BB_SERVER_URL",
+  "BB_HOST_DAEMON_PORT",
+] as const;
 
 export function buildCodexConfig(
   args: BuildCodexConfigArgs,
 ): { [key in string]?: JsonValue } | undefined {
   const config: { [key in string]?: JsonValue } = {};
+  for (const name of BB_CONTEXT_ENV_NAMES) {
+    const value = args.options?.envVars?.[name];
+    if (value !== undefined) {
+      config[`shell_environment_policy.set.${name}`] = value;
+    }
+  }
   if (args.threadId) {
     config["shell_environment_policy.set.BB_THREAD_ID"] = args.threadId;
-  }
-  const shellEnvironmentConfig = buildShellEnvironmentPolicyConfig(
-    args.options?.envVars,
-  );
-  if (shellEnvironmentConfig) {
-    Object.assign(config, shellEnvironmentConfig);
   }
   if (args.options?.reasoningLevel) {
     config["model_reasoning_effort"] = toCodexReasoningEffort(
@@ -678,6 +685,22 @@ export function buildCodexConfig(
     }
   }
   return Object.keys(config).length > 0 ? config : undefined;
+}
+
+export const CONTRIBUTED_MCP_TOOL_TIMEOUT_SEC = 900;
+
+export function buildCodexMcpServersConfig(
+  mcpServers: readonly BridgeMcpServer[] | undefined,
+): { [key in string]?: JsonValue } {
+  const config: { [key in string]?: JsonValue } = {};
+  for (const server of mcpServers ?? []) {
+    config[`mcp_servers.${server.name}`] = {
+      url: server.url,
+      http_headers: { ...server.headers },
+      tool_timeout_sec: CONTRIBUTED_MCP_TOOL_TIMEOUT_SEC,
+    };
+  }
+  return config;
 }
 
 interface CodexDynamicToolInput {

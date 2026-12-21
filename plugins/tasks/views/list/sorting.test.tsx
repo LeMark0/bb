@@ -55,6 +55,7 @@ function task(
   dueDate: string | null,
   createdAt: string,
   updatedAt: string,
+  parentTaskId: string | null = null,
 ): Task {
   return makeTask({
     id: `01HZZZZZZZZZZZZZZZZZZZZZT${number}`,
@@ -68,6 +69,7 @@ function task(
     position: number,
     createdAt: `${createdAt}T09:00:00.000Z`,
     updatedAt: `${updatedAt}T09:00:00.000Z`,
+    parentTaskId,
   });
 }
 
@@ -79,7 +81,7 @@ const tasks = [
   task(5, "todo", "low", "2026-07-25", "2026-07-13", "2026-07-13"),
 ];
 
-function renderList() {
+function renderList(listed: readonly Task[] = tasks) {
   return renderSlot(
     app.navPanels[0]!,
     { subPath: PROJECT_ID },
@@ -91,7 +93,7 @@ function renderList() {
         sidebarSummary: () => ({ projects: [] }),
         listLabels: () => ({ labels: [] }),
         labelsByProject: labelsByProject([]),
-        listAllTasks: (raw: unknown) => ({ tasks: matchingTasks(tasks, raw) }),
+        listAllTasks: (raw: unknown) => ({ tasks: matchingTasks(listed, raw) }),
         listTaskCardMeta: () => ({ cards: [] }),
         listTaskThreads: () => ({ taskThreads: [] }),
         listComments: () => ({ comments: [] }),
@@ -226,6 +228,52 @@ describe("list sorting (compact viewport)", () => {
       expect(slot.getByRole("button", { name: /Sort/ }).textContent).toContain(
         "Priority",
       ),
+    );
+  });
+
+  it("orders expanded sub-tasks by the chosen date sort under their parent", async () => {
+    const parentId = tasks[0]!.id;
+    const nested = [
+      ...tasks,
+      task(6, "todo", "none", null, "2026-07-14", "2026-07-15", parentId),
+      task(7, "todo", "none", null, "2026-07-16", "2026-07-14", parentId),
+      task(8, "done", "none", null, "2026-07-15", "2026-07-18", parentId),
+    ];
+    const slot = renderList(nested);
+    fireEvent.click(
+      await slot.findByRole("button", { name: "Expand sub-tasks of TSK-1" }),
+    );
+    const order = () =>
+      Array.from(slot.container.querySelectorAll("[data-task-key]")).map(
+        (row) => row.getAttribute("data-task-key"),
+      );
+
+    await selectSort(slot, "Created date");
+    await waitFor(() =>
+      expect(order()).toEqual([
+        "TSK-5",
+        "TSK-2",
+        "TSK-1",
+        "TSK-7",
+        "TSK-8",
+        "TSK-6",
+        "TSK-3",
+        "TSK-4",
+      ]),
+    );
+
+    await selectSort(slot, "Last updated");
+    await waitFor(() =>
+      expect(order()).toEqual([
+        "TSK-2",
+        "TSK-1",
+        "TSK-8",
+        "TSK-6",
+        "TSK-7",
+        "TSK-5",
+        "TSK-4",
+        "TSK-3",
+      ]),
     );
   });
 });

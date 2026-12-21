@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { createThread, threads } from "@bb/db";
+import { createThread, getOwnerUserId, threads } from "@bb/db";
 import { encodeClientTurnRequestIdNumber } from "@bb/domain";
 import { validatePluginProviderDeclaration } from "@get-bb/plugin-sdk/internal/host-policy";
 import { buildPluginProviderRegistration } from "../../src/services/providers/plugin-provider-registration.js";
@@ -19,6 +19,7 @@ const PLUGIN_ID = "provider-lineage-echo";
 
 function registerLineageEcho(harness: TestAppHarness): void {
   harness.deps.providerRegistry.register({
+    reportBridgeFailure: () => undefined,
     ...buildPluginProviderRegistration({
       iconHash: null,
       available: true,
@@ -75,6 +76,7 @@ function createLinked(
   } = {},
 ) {
   return createThread(harness.db, harness.hub, {
+    createdByUserId: getOwnerUserId(harness.db),
     projectId: workspace.project.id,
     environmentId: workspace.environment.id,
     providerId: PROVIDER_ID,

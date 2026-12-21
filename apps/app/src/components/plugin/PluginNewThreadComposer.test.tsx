@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 
+import { unavailablePluginActionContext } from "@/lib/plugin-action-context-provider";
+import { createPluginPanelController } from "@/lib/plugin-panel-controller";
 import {
   useEffect,
+  useLayoutEffect,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -10,6 +13,7 @@ import { Provider } from "jotai";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   defaultAppSettings,
+  type Environment,
   PERSONAL_PROJECT_ID,
   type ThreadListEntry,
   type ThreadSessionOption,
@@ -53,9 +57,15 @@ import {
   setPluginSlotRegistrations,
 } from "@/lib/plugin-slots";
 import { encodeReuseValue } from "@/components/pickers/environment-picker-value";
-import { useRootComposeReuseEnvironment } from "@/lib/root-compose-selection";
+import {
+  useRootComposeReuseEnvironment,
+  useSetRootComposeProjectId,
+} from "@/lib/root-compose-selection";
 import { getPromptDraftAccessor } from "@/hooks/usePromptDraftStorage";
-import { makeThreadListEntry } from "@bb/test-helpers/domain-fixtures";
+import {
+  makeEnvironment,
+  makeThreadListEntry,
+} from "@bb/test-helpers/domain-fixtures";
 import { createDeferredPromise } from "@bb/test-helpers";
 import type { PromptDraftAttachment } from "@bb/client-core";
 import { makeProjectWithThreadsResponse } from "@/test/fixtures/projects";
@@ -71,10 +81,13 @@ import {
   serializeFixedPanelTabsState,
 } from "@/lib/fixed-panel-tabs-state";
 import { buildPluginPaletteActions } from "@/lib/command-palette/palette-plugin-actions";
-import { getFocusedAppPanelController } from "@/lib/app-fixed-tab-navigation";
+import { getFocusedAppPanelController } from "@/lib/app-navigation-host";
 import { useFixedPanelTabsState } from "@/lib/fixed-panel-tabs";
 import { openPluginDetailsInWorkspace } from "./plugin-detail-opener";
 import { PluginNewThreadComposer } from "./PluginNewThreadComposer";
+import { PluginContext } from "./plugin-context";
+import { initialPromptSeedFromComposer } from "@/lib/initial-prompt-seed";
+import { buildPluginEditThreadPrompt } from "@/lib/resource-edit-prompt";
 
 function PanedRootComposeView() {
   return (
@@ -119,7 +132,12 @@ const mocks = vi.hoisted(() => ({
   permissionCeiling: undefined as "accept-edits" | "auto" | "full" | undefined,
   modelSessionOptions: undefined as ThreadSessionOption[] | undefined,
   openCreateDialogThen: vi.fn(),
+  serverPlacedProviderOffered: false,
 }));
+
+beforeEach(() => {
+  vi.mocked(sdk.environments.get).mockReset();
+});
 
 function subscribeToModelsLoading(onChange: () => void) {
   mocks.modelsLoadingListeners.add(onChange);
@@ -199,10 +217,12 @@ vi.mock("@/hooks/queries/machine-provider-queries", () => ({
 
 vi.mock("@/hooks/queries/plugin-settings-queries", () => ({
   usePluginList: () => ({ data: { plugins: mocks.plugins } }),
+  useCachedPluginList: () => undefined,
 }));
 
 vi.mock("@/lib/sdk", () => ({
   sdk: {
+    environments: { get: vi.fn() },
     projects: { attachments: { copy: mocks.copyAttachments } },
     system: {
       experimental_recordTelemetryEvent: vi
@@ -312,6 +332,7 @@ vi.mock("@/hooks/queries/system-queries", () => ({
     data: {
       primaryHostId: "host_1",
       generalSettings: defaultAppSettings,
+      experiments: { serverRoutes: false },
       serverAccess: {
         providers: [
           {
@@ -319,14 +340,21 @@ vi.mock("@/hooks/queries/system-queries", () => ({
             displayName: "bb connect",
             description: "Use a private getbb.app address.",
             pluginId: "connect",
+            routeKind: "relay",
+            enabled: true,
             availability: mocks.serverAccessReady
               ? { status: "available", serverUrl: "https://sawyer.getbb.app" }
               : { status: "setup-required", message: "Pair with bb connect" },
+            urls: mocks.serverAccessReady ? ["https://sawyer.getbb.app"] : [],
           },
         ],
-        defaultProviderId: "connect",
-        effectiveUrl: "https://sawyer.getbb.app",
+        effectiveUrl: null,
         urlSource: null,
+        localNetwork: {
+          bindHost: "127.0.0.1",
+          addresses: [],
+          listenerError: null,
+        },
       },
     },
   }),
@@ -362,6 +390,22 @@ vi.mock("@/hooks/queries/system-queries", () => ({
                 },
                 composerActions: [],
               },
+              ...(mocks.serverPlacedProviderOffered
+                ? [
+                    {
+                      id: "bb-harness",
+                      pluginId: "bb--harness",
+                      displayName: "bb harness",
+                      placement: "server" as const,
+                      logoUrl: null,
+                      capabilities: {
+                        supportsServiceTier: false,
+                        permissionModes: ["full"],
+                      },
+                      composerActions: [],
+                    },
+                  ]
+                : []),
             ],
             models: [
               {
@@ -408,6 +452,8 @@ vi.mock("@/hooks/queries/thread-panel-queries", () => ({
     isLoading: false,
     refetch: vi.fn(),
   }),
+}));
+vi.mock("@/hooks/queries/file-preview-queries", () => ({
   useThreadStorageFilePreview: () => ({
     data: undefined,
     error: null,
@@ -598,7 +644,7 @@ const CHECKOUT_PROVIDER: SystemEnvironmentProvider = {
 const PERSONAL_WORKSPACE_PROVIDER: SystemEnvironmentProvider = {
   machineProviderId: null,
   id: "personal-workspace",
-  displayName: "Personal workspace",
+  displayName: "Personal folder",
   description: "Prepare a workspace for this thread.",
   icon: "Folder",
   logoUrl: null,
@@ -1050,7 +1096,6 @@ describe("PluginNewThreadComposer seeding", () => {
     await submit();
 
     expect(recordEvent.mock.calls.map(([event]) => event)).toEqual([
-      { name: "new_thread_submit", properties: { outcome: "started" } },
       {
         name: "new_thread_submit",
         properties: { outcome: "failed", failure_reason: "host_unavailable" },
@@ -1280,7 +1325,7 @@ describe("PluginNewThreadComposer seeding", () => {
     });
 
     expect(submitted).toHaveLength(1);
-    expect(submitted[0]).toMatchObject({ pluginSubmission });
+    expect(submitted[0]?.pluginSubmission).toEqual(pluginSubmission);
   });
 
   it("does not demote a project the replayed bootstrap does not know yet", async () => {
@@ -1542,6 +1587,48 @@ describe("PluginNewThreadComposer seeding", () => {
     });
   });
 
+  it("starts an unseeded composer on the remembered New thread project, as bb's New thread does", async () => {
+    function PickInNewThread() {
+      const setRootComposeProjectId = useSetRootComposeProjectId();
+      useLayoutEffect(() => setRootComposeProjectId("proj_1"));
+      return null;
+    }
+    const submitted: NewThreadRequest[] = [];
+    const composer = (
+      <PluginNewThreadComposer
+        draftKey="unseeded-project"
+        initialPrompt="hello"
+        onSubmit={(request) => {
+          submitted.push(request);
+        }}
+      />
+    );
+    const view = render(
+      <Provider>
+        <MemoryRouter>
+          <PickInNewThread />
+        </MemoryRouter>
+      </Provider>,
+    );
+    view.rerender(
+      <Provider>
+        <MemoryRouter>
+          <PickInNewThread />
+          {composer}
+        </MemoryRouter>
+      </Provider>,
+    );
+
+    await waitFor(() => {
+      expect(latestPromptBoxProps().project.value).toBe("proj_1");
+      expect(latestPromptBoxProps().disabled).toBe(false);
+    });
+    await submit();
+
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]?.projectId).toBe("proj_1");
+  });
+
   it("keeps project defaults when no seed props are passed", async () => {
     const submitted: NewThreadRequest[] = [];
     render(
@@ -1697,9 +1784,9 @@ describe("PluginNewThreadComposer seeding", () => {
           defaultShortcut: null,
           id: "inspect",
           title: "Inspect project",
-          run: ({ experimental_panel }) => {
+          run: ({ panel }) => {
             accepted.push(
-              experimental_panel.openTab({
+              panel.openTab({
                 tab: {
                   id: "inspect-project",
                   context: { kind: "thread" },
@@ -1714,7 +1801,13 @@ describe("PluginNewThreadComposer seeding", () => {
       ],
       threadId: null,
       projectId: null,
-      panel: getFocusedAppPanelController(),
+      actionContext: (pluginId) => ({
+        ...unavailablePluginActionContext(pluginId),
+        panel: createPluginPanelController(
+          pluginId,
+          getFocusedAppPanelController,
+        ),
+      }),
     });
     await act(async () => {
       command.run();
@@ -1862,6 +1955,87 @@ describe("PluginNewThreadComposer seeding", () => {
       expect(router.state.location.state).toBeNull();
     });
   });
+
+  it("reuses an explicitly targeted environment without sidebar threads", async () => {
+    vi.mocked(sdk.environments.get).mockResolvedValue(
+      makeEnvironment({
+        id: "env_existing",
+        projectId: "proj_1",
+        hostId: "host_1",
+      }),
+    );
+    window.localStorage.setItem("bb.root-compose.project-id", "proj_1");
+    const router = createMemoryRouter(
+      [{ path: "/", element: <PanedRootComposeView /> }],
+      {
+        initialEntries: [
+          { pathname: "/", state: { reuseEnvironmentId: "env_existing" } },
+        ],
+      },
+    );
+    render(
+      <Provider>
+        <RouterProvider router={router} />
+      </Provider>,
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.state).toBeNull();
+      expect(latestPromptBoxProps().modeConfig.environment.value).toBe(
+        encodeReuseValue("env_existing"),
+      );
+    });
+    expect(latestPromptBoxProps().modeConfig.worktree.options).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ environmentId: "env_existing" }),
+      ]),
+    );
+  });
+
+  it.each([
+    { status: "ready" as const, expected: encodeReuseValue("env_existing") },
+    {
+      status: "destroyed" as const,
+      expected: "provider:project-checkout",
+    },
+  ])(
+    "restores a tab-stored reuse without sidebar threads ($status)",
+    async ({ status, expected }) => {
+      vi.mocked(sdk.environments.get).mockResolvedValue(
+        makeEnvironment({
+          id: "env_existing",
+          projectId: "proj_1",
+          hostId: "host_1",
+          status,
+        }),
+      );
+      window.localStorage.setItem("bb.root-compose.project-id", "proj_1");
+      window.sessionStorage.setItem(
+        "bb.root-compose.reuse-environment",
+        encodeReuseValue("env_existing"),
+      );
+      const router = createMemoryRouter(
+        [{ path: "/", element: <PanedRootComposeView /> }],
+        { initialEntries: ["/"] },
+      );
+      render(
+        <Provider>
+          <RouterProvider router={router} />
+        </Provider>,
+      );
+
+      await waitFor(() =>
+        expect(sdk.environments.get).toHaveBeenCalledWith(
+          expect.objectContaining({ environmentId: "env_existing" }),
+        ),
+      );
+      await waitFor(() =>
+        expect(latestPromptBoxProps().modeConfig.environment.value).toBe(
+          expected,
+        ),
+      );
+    },
+  );
 
   it("closes visible plugin details before an underlying terminal", async () => {
     const terminal = createTerminalFixedPanelTab({
@@ -2155,6 +2329,131 @@ describe("PluginNewThreadComposer seeding", () => {
     expect(updateDepthErrors).toEqual([]);
   });
 
+  it("seeds core's plugin-edit hand-off with a path mention pill", async () => {
+    window.localStorage.setItem("bb.root-compose.project-id", "proj_1");
+    const rootDraft = getPromptDraftAccessor({ kind: "new-thread" });
+    const router = createMemoryRouter(
+      [{ path: "/", element: <PanedRootComposeView /> }],
+      {
+        initialEntries: [
+          {
+            pathname: "/",
+            state: {
+              focusPrompt: true,
+              initialPrompt: initialPromptSeedFromComposer(
+                buildPluginEditThreadPrompt({
+                  name: "Pattern Atlas",
+                  path: "/Users/me/plugins/pattern-atlas",
+                }),
+                null,
+              ),
+              replaceInitialPrompt: true,
+            },
+          },
+        ],
+      },
+    );
+    render(
+      <Provider>
+        <RouterProvider router={router} />
+      </Provider>,
+    );
+
+    const text =
+      'Edit the bb plugin "Pattern Atlas" at @/Users/me/plugins/pattern-atlas/. I want to ';
+    await waitFor(() => {
+      expect(rootDraft.getCurrent().text).toBe(text);
+    });
+    expect(rootDraft.getCurrent().mentions).toEqual([
+      {
+        start: 38,
+        end: 71,
+        resource: {
+          kind: "path",
+          source: "workspace",
+          entryKind: "directory",
+          path: "/Users/me/plugins/pattern-atlas",
+          label: "pattern-atlas",
+        },
+      },
+    ]);
+  });
+
+  it("submits a plugin's structured seed with its own mention resolved to the plugin", async () => {
+    const onSubmit = vi.fn<(request: NewThreadRequest) => void>();
+    render(
+      <MemoryRouter>
+        <PluginContext.Provider value="obsidian">
+          <PluginNewThreadComposer
+            draftKey="structured-seed"
+            defaultProjectId="proj_1"
+            initialPrompt={[
+              "Ask about ",
+              { provider: "notes", id: "daily/2026-11-22", label: "Daily" },
+            ]}
+            onSubmit={onSubmit}
+          />
+        </PluginContext.Provider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => {
+      expect(promptBoxText()).toBe("Ask about @Daily");
+      expect(latestPromptBoxProps().disabled).toBe(false);
+    });
+    await submit();
+    expect(onSubmit.mock.calls[0]?.[0].input).toEqual([
+      {
+        type: "text",
+        text: "Ask about @Daily",
+        mentions: [
+          {
+            start: 10,
+            end: 16,
+            resource: {
+              kind: "plugin",
+              pluginId: "obsidian",
+              itemId: "notes:daily/2026-11-22",
+              label: "Daily",
+              icon: null,
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("opens empty and warns instead of crashing the slot for a seed insert() would reject", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      render(
+        <MemoryRouter>
+          <PluginContext.Provider value="obsidian">
+            <p>Plugin panel content</p>
+            <PluginNewThreadComposer
+              draftKey="invalid-structured-seed"
+              defaultProjectId="proj_1"
+              initialPrompt={[
+                "Ask about ",
+                { provider: "notes:daily", id: "x", label: "Daily" },
+              ]}
+              onSubmit={vi.fn()}
+            />
+          </PluginContext.Provider>
+        </MemoryRouter>,
+      );
+      await waitFor(() => {
+        expect(screen.getByTestId("new-thread-prompt-box")).toBeTruthy();
+      });
+      expect(screen.getByText("Plugin panel content")).toBeTruthy();
+      expect(promptBoxText()).toBe("");
+      expect(warn).toHaveBeenCalledWith(
+        '[plugin:obsidian] NewThreadComposer ignored its initialPrompt: Invalid mention provider id "notes:daily".',
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("ignores a repeated submit while the first submission is pending", async () => {
     let finishSubmit: (() => void) | null = null;
     const onSubmit = vi.fn(
@@ -2207,7 +2506,7 @@ describe("PluginNewThreadComposer seeding", () => {
     expect(promptBoxText()).toBe("review every PR for slop");
   });
 
-  it("does not replace a new draft when submission fails", async () => {
+  it("merges a failed submission ahead of a new draft", async () => {
     let failSubmit: (() => void) | null = null;
     const onSubmit = vi.fn(
       () =>
@@ -2235,7 +2534,7 @@ describe("PluginNewThreadComposer seeding", () => {
     await waitFor(() => {
       expect(latestPromptBoxProps().isSubmitting).toBe(false);
     });
-    expect(promptBoxText()).toBe("next thread");
+    expect(promptBoxText()).toBe("review every PR for slop\n\nnext thread");
   });
 
   it("accepts overlapping uploads and stays busy until every batch settles", async () => {
@@ -2419,6 +2718,7 @@ const PROJECT_WITHOUT_CHECKOUT = {
 
 describe("NewThreadComposer environment providers", () => {
   beforeEach(() => {
+    mocks.permissionCeiling = undefined;
     mocks.promptBoxProps.length = 0;
     mocks.projectThreads = [];
     mocks.sidebarNavigationSettled = true;
@@ -2997,6 +3297,77 @@ describe("NewThreadComposer environment providers", () => {
       inputs: null,
     });
   });
+
+  it("does not apply the primary machine permission ceiling when creating on a new provider machine", async () => {
+    const composition: SystemEnvironmentProvider = {
+      ...OPTIONAL_INPUTS_PROVIDER,
+      machineProviderId: "qa-machine",
+      machineInputs: null,
+      machineAcceptsEmptyInputs: true,
+    };
+    mocks.permissionCeiling = "accept-edits";
+    mocks.environmentProviders = [CHECKOUT_PROVIDER, composition];
+    mocks.machineProviders = [
+      {
+        id: "qa-machine",
+        displayName: "QA machine",
+        description: "Test machine",
+        icon: "Server",
+        logoUrl: null,
+        pluginId: "qa",
+        inputs: null,
+        acceptsEmptyInputs: true,
+        supportsSuspend: false,
+      },
+    ];
+    const submitted: NewThreadRequest[] = [];
+    renderUnseeded((request) => {
+      submitted.push(request);
+    }, "new-provider-machine-ceiling");
+
+    await waitFor(() => {
+      expect(latestPromptBoxProps().disabled).toBe(false);
+    });
+    expect(
+      latestPromptBoxProps().modeConfig.permission.options.find(
+        (option: { value: string; disabled?: boolean }) =>
+          option.value === "full",
+      )?.disabled,
+    ).toBe(true);
+    expect(latestPromptBoxProps().modeConfig.permission.value).toBe(
+      "accept-edits",
+    );
+
+    await act(async () => {
+      latestPromptBoxProps().modeConfig.environment.onSelectProvider(
+        composition,
+        null,
+      );
+    });
+    await waitFor(() => {
+      expect(latestPromptBoxProps().modeConfig.environment.value).toBe(
+        `provider:${composition.id}`,
+      );
+      expect(
+        latestPromptBoxProps().modeConfig.permission.options.find(
+          (option: { value: string; disabled?: boolean }) =>
+            option.value === "full",
+        )?.disabled,
+      ).not.toBe(true);
+    });
+
+    await act(async () => {
+      latestPromptBoxProps().modeConfig.permission.onChange("full");
+    });
+    await waitFor(() => {
+      expect(latestPromptBoxProps().modeConfig.permission.value).toBe("full");
+    });
+
+    await submit();
+
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0].permissionMode).toBe("full");
+  });
 });
 
 describe("NewThreadComposer setSelection", () => {
@@ -3040,8 +3411,10 @@ describe("NewThreadComposer setSelection", () => {
 
   function RootLikeComposer({
     initialProjectId,
+    onSubmit = () => undefined,
   }: {
     initialProjectId: string;
+    onSubmit?: (request: NewThreadRequest) => void;
   }) {
     const [projectId, setProjectId] = useState(initialProjectId);
     return (
@@ -3050,7 +3423,7 @@ describe("NewThreadComposer setSelection", () => {
         onProjectChange={setProjectId}
         draftStorage={{ kind: "new-thread" }}
         selectionScope="new-thread"
-        onSubmit={() => undefined}
+        onSubmit={onSubmit}
       >
         {(composer) =>
           composer.renderPromptBox({ mentionMenuPlacement: "bottom" })
@@ -3059,11 +3432,14 @@ describe("NewThreadComposer setSelection", () => {
     );
   }
 
-  function rootLikeElement(projectId: string) {
+  function rootLikeElement(
+    projectId: string,
+    onSubmit?: (request: NewThreadRequest) => void,
+  ) {
     return (
       <Provider>
         <MemoryRouter>
-          <RootLikeComposer initialProjectId={projectId} />
+          <RootLikeComposer initialProjectId={projectId} onSubmit={onSubmit} />
         </MemoryRouter>
       </Provider>
     );
@@ -3113,6 +3489,109 @@ describe("NewThreadComposer setSelection", () => {
     if (failure !== null) throw failure;
     return result as unknown as ExperimentalComposerSelection;
   }
+
+  it.each(
+    ["root", "component-local"].flatMap((surface) =>
+      ["ready", "destroyed", "missing"].map((status) => ({ surface, status })),
+    ),
+  )(
+    "settles an explicit reuse selection without sidebar threads ($surface, $status)",
+    async ({ surface, status }) => {
+      const response = createDeferredPromise<Environment>();
+      vi.mocked(sdk.environments.get).mockReturnValue(response.promise);
+      if (surface === "root") {
+        render(rootLikeElement("proj_1"));
+      } else {
+        renderComposer(STORED_REQUEST, () => undefined, "explicit-reuse");
+      }
+      const host = currentHost();
+      const environment = {
+        type: "reuse" as const,
+        environmentId: "env_existing",
+      };
+      const selection = host.setSelection!({ environment });
+      let selectionSettled = false;
+      void selection.then(() => {
+        selectionSettled = true;
+      });
+      await waitFor(() =>
+        expect(sdk.environments.get).toHaveBeenCalledWith(
+          expect.objectContaining({ environmentId: "env_existing" }),
+        ),
+      );
+      expect(selectionSettled).toBe(false);
+      await act(async () => {
+        if (status === "missing") {
+          response.reject(
+            new BbHttpError({
+              body: null,
+              code: "not_found",
+              status: 404,
+              message: "Not found",
+            }),
+          );
+        } else {
+          response.resolve(
+            makeEnvironment({
+              id: "env_existing",
+              projectId: "proj_1",
+              hostId: "host_1",
+              status: status === "destroyed" ? "destroyed" : "ready",
+            }),
+          );
+        }
+      });
+      const result = await settled(selection);
+      if (status === "ready") {
+        expect(result.environment).toEqual(environment);
+      } else {
+        expect(result.environment).toMatchObject({
+          type: "provider",
+          environmentProviderId: "project-checkout",
+        });
+      }
+      expect(host.getSelection?.()?.environment).toEqual(result.environment);
+    },
+  );
+
+  it("submits the new project's default after switching away from a reused environment", async () => {
+    vi.mocked(sdk.environments.get).mockResolvedValue(
+      makeEnvironment({
+        id: "env_existing",
+        projectId: "proj_1",
+        hostId: "host_1",
+      }),
+    );
+    const onSubmit = vi.fn();
+    render(rootLikeElement("proj_1", onSubmit));
+
+    const environment = {
+      type: "reuse" as const,
+      environmentId: "env_existing",
+    };
+    expect(
+      (await settled(currentHost().setSelection!({ environment }))).environment,
+    ).toEqual(environment);
+
+    await act(async () => {
+      await latestPromptBoxProps().project.onChange("proj_2");
+    });
+    expect(latestPromptBoxProps().project.value).toBe("proj_2");
+    const reuseOptions = latestPromptBoxProps().modeConfig.worktree.options;
+
+    act(() => typeInPromptBox("Hello"));
+    await waitFor(() => expect(latestPromptBoxProps().disabled).toBe(false));
+    await submit();
+
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
+      projectId: "proj_2",
+      environment: {
+        type: "provider",
+        environmentProviderId: "project-checkout",
+      },
+    });
+    expect(reuseOptions).toEqual([]);
+  });
 
   it("switches the project first and remembers the environment and machine for the new project", async () => {
     render(rootLikeElement("proj_2"));
@@ -3331,5 +3810,289 @@ describe("NewThreadComposer setSelection", () => {
     expect(
       window.localStorage.getItem("bb.promptbox.permission-mode"),
     ).toBeNull();
+  });
+});
+
+describe("NewThreadComposer where hint", () => {
+  beforeEach(() => {
+    resetFixedPanelTabsStateForTest();
+    mocks.promptBoxProps.length = 0;
+    mocks.promptHistoryQueryOptions.length = 0;
+    mocks.copyAttachments.mockReset();
+    mocks.uploadAttachment.mockReset();
+    mocks.projectThreads = [];
+    mocks.sidebarNavigationSettled = true;
+    mocks.sidebarNavigationReplayed = false;
+    mocks.extraProjects = [];
+    mocks.plugins = [];
+    mocks.serverAccessReady = true;
+    mocks.machineProviders = [];
+    mocks.modelsLoading = false;
+    mocks.permissionCeiling = undefined;
+    mocks.serverPlacedProviderOffered = true;
+    mocks.environmentProviders = [
+      CHECKOUT_PROVIDER,
+      MANAGED_WORKTREE_SUGAR_PROVIDER,
+      PERSONAL_WORKSPACE_PROVIDER,
+    ];
+    resetPluginSlotStoreForTest();
+    registerWorktreeInputsControl();
+    registerCheckoutInputsControl();
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    getPromptDraftAccessor({ kind: "new-thread" }).setDraft({
+      text: "",
+      mentions: [],
+      attachments: [],
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    mocks.serverPlacedProviderOffered = false;
+    vi.restoreAllMocks();
+  });
+
+  function NewThread({
+    initialProjectId,
+    submitted,
+  }: {
+    initialProjectId: string;
+    submitted: NewThreadRequest[];
+  }) {
+    const [projectId, setProjectId] = useState(initialProjectId);
+    return (
+      <NewThreadComposer
+        projectId={projectId}
+        onProjectChange={setProjectId}
+        draftStorage={{ kind: "new-thread" }}
+        selectionScope="new-thread"
+        onSubmit={(request) => {
+          submitted.push(request);
+        }}
+      >
+        {(composer) =>
+          composer.renderPromptBox({ mentionMenuPlacement: "bottom" })
+        }
+      </NewThreadComposer>
+    );
+  }
+
+  function renderNewThread(initialProjectId: string) {
+    const submitted: NewThreadRequest[] = [];
+    const view = render(
+      <Provider>
+        <MemoryRouter>
+          <NewThread
+            initialProjectId={initialProjectId}
+            submitted={submitted}
+          />
+        </MemoryRouter>
+      </Provider>,
+    );
+    return { submitted, view };
+  }
+
+  async function selectProvider(providerId: string): Promise<void> {
+    await act(async () => {
+      latestPromptBoxProps().execution.provider.onChange(providerId);
+    });
+    await waitFor(() => {
+      expect(latestPromptBoxProps().execution.provider.selectedId).toBe(
+        providerId,
+      );
+    });
+  }
+
+  function environmentConfig(): Record<string, any> {
+    return latestPromptBoxProps().modeConfig.environment;
+  }
+
+  async function pickEnvironment(
+    provider: SystemEnvironmentProvider,
+    hostId: string,
+  ): Promise<void> {
+    await act(async () => {
+      environmentConfig().onSelectProvider(provider, hostId);
+    });
+    await waitFor(() => {
+      expect(environmentConfig().value).toBe(`provider:${provider.id}`);
+      expect(environmentConfig().selectedProviderHostId).toBe(hostId);
+    });
+  }
+
+  async function typeAndSubmit(text: string): Promise<void> {
+    act(() => typeInPromptBox(text));
+    await waitFor(() => {
+      expect(latestPromptBoxProps().disabledReason).toBeUndefined();
+    });
+    await submit();
+  }
+
+  it("keeps the environment picker for a provider that runs in the bb server, and renames only its no-project option", async () => {
+    renderNewThread("proj_1");
+
+    await waitFor(() => {
+      expect(latestPromptBoxProps().execution.provider.selectedId).toBe(
+        "codex",
+      );
+    });
+    expect(environmentConfig().hidden).toBe(false);
+    expect(latestPromptBoxProps().project.noProjectLabel).toBeUndefined();
+    expect(latestPromptBoxProps().project.noProjectIcon).toBeUndefined();
+    const hostPlacedEnvironment = { ...environmentConfig() };
+
+    await selectProvider("bb-harness");
+    expect(latestPromptBoxProps().project.noProjectLabel).toBe("Agent chooses");
+    expect(latestPromptBoxProps().project.noProjectIcon).toBe("FolderSearch");
+    expect(environmentConfig()).toMatchObject({
+      hidden: false,
+      value: hostPlacedEnvironment.value,
+      providers: hostPlacedEnvironment.providers,
+      selectedProviderHostId: hostPlacedEnvironment.selectedProviderHostId,
+    });
+
+    await selectProvider("claude-code");
+    expect(environmentConfig().hidden).toBe(false);
+    expect(latestPromptBoxProps().project.noProjectLabel).toBeUndefined();
+    expect(latestPromptBoxProps().project.noProjectIcon).toBeUndefined();
+  });
+
+  it("sends the picked checkout as the hint and files the thread under the picked project", async () => {
+    const { submitted } = renderNewThread("proj_2");
+    await selectProvider("bb-harness");
+    await act(async () => {
+      await latestPromptBoxProps().project.onChange("proj_1");
+    });
+    await waitFor(() => {
+      expect(latestPromptBoxProps().project.value).toBe("proj_1");
+    });
+    expect(latestPromptBoxProps().execution.provider.selectedId).toBe(
+      "bb-harness",
+    );
+
+    await pickEnvironment(CHECKOUT_PROVIDER, "host_2");
+    await typeAndSubmit("fix the build");
+
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]).toMatchObject({
+      projectId: "proj_1",
+      providerId: "bb-harness",
+      environment: {
+        type: "provider",
+        environmentProviderId: "project-checkout",
+        machine: { type: "existing", hostId: "host_2" },
+      },
+      input: [{ type: "text", text: "fix the build", mentions: [] }],
+    });
+  });
+
+  it("sends a new worktree and its base branch as the hint", async () => {
+    const { submitted } = renderNewThread("proj_1");
+    await selectProvider("bb-harness");
+
+    await pickEnvironment(MANAGED_WORKTREE_SUGAR_PROVIDER, "host_1");
+    await typeAndSubmit("try it in a worktree");
+
+    expect(submitted[0]?.environment).toEqual({
+      type: "provider",
+      environmentProviderId: "git-worktree",
+      machine: { type: "existing", hostId: "host_1" },
+      inputs: { branch: { kind: "default" } },
+    });
+  });
+
+  it("sends no hint, and holds nothing back, when nothing is picked", async () => {
+    const { submitted } = renderNewThread("proj_1");
+    await selectProvider("bb-harness");
+    await act(async () => {
+      environmentConfig().onSelectReuse();
+    });
+    await waitFor(() => {
+      expect(environmentConfig().value).toBe("reuse");
+    });
+
+    await typeAndSubmit("look around");
+
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]).toMatchObject({
+      projectId: "proj_1",
+      providerId: "bb-harness",
+      environment: { type: "project-default" },
+    });
+  });
+
+  it("sends no hint and shows no environment picker when the agent chooses the project", async () => {
+    const submitted: NewThreadRequest[] = [];
+    renderComposer(
+      { ...STORED_REQUEST, providerId: "bb-harness" },
+      (request) => {
+        submitted.push(request);
+      },
+      "where-hint-projectless",
+    );
+    await waitFor(() => {
+      expect(latestPromptBoxProps().disabled).toBe(false);
+    });
+    expect(environmentConfig().hidden).toBe(false);
+    await act(async () => {
+      await latestPromptBoxProps().project.onChange(null);
+    });
+    await waitFor(() => {
+      expect(latestPromptBoxProps().project.value).toBeNull();
+      expect(environmentConfig().hidden).toBe(true);
+      expect(latestPromptBoxProps().disabled).toBe(false);
+    });
+    await submit();
+
+    expect(submitted[0]).toMatchObject({
+      projectId: PERSONAL_PROJECT_ID,
+      providerId: "bb-harness",
+      environment: { type: "project-default" },
+    });
+  });
+
+  it("remembers the pick for the next new thread", async () => {
+    const first = renderNewThread("proj_1");
+    await selectProvider("bb-harness");
+    await pickEnvironment(MANAGED_WORKTREE_SUGAR_PROVIDER, "host_2");
+    first.view.unmount();
+    mocks.promptBoxProps.length = 0;
+
+    const second = renderNewThread("proj_1");
+    await waitFor(() => {
+      expect(latestPromptBoxProps().execution.provider.selectedId).toBe(
+        "bb-harness",
+      );
+      expect(environmentConfig().value).toBe("provider:git-worktree");
+      expect(environmentConfig().selectedProviderHostId).toBe("host_2");
+    });
+    await typeAndSubmit("carry on");
+    expect(second.submitted[0]?.environment).toMatchObject({
+      type: "provider",
+      environmentProviderId: "git-worktree",
+      machine: { type: "existing", hostId: "host_2" },
+    });
+  });
+
+  it("still holds a thread back for a provider that works in the environment", async () => {
+    const { submitted } = renderNewThread("proj_1");
+    await waitFor(() => {
+      expect(latestPromptBoxProps().execution.provider.selectedId).toBe(
+        "codex",
+      );
+    });
+    await act(async () => {
+      environmentConfig().onSelectReuse();
+    });
+    act(() => typeInPromptBox("as before"));
+
+    await waitFor(() => {
+      expect(latestPromptBoxProps().disabledReason).toBe(
+        "Select an environment.",
+      );
+    });
+    await submit();
+    expect(submitted).toHaveLength(0);
   });
 });

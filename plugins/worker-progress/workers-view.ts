@@ -56,11 +56,12 @@ export function headerSummary(
 }
 
 export function belowFoldSummary(states: readonly WorkerState[]): string {
-  const actionable = HEADER_ORDER.filter(({ state }) => state !== "working")
-    .flatMap(({ state, label }) => {
-      const count = states.filter((candidate) => candidate === state).length;
-      return count === 0 ? [] : [`${count} ${label}`];
-    });
+  const actionable = HEADER_ORDER.filter(
+    ({ state }) => state !== "working",
+  ).flatMap(({ state, label }) => {
+    const count = states.filter((candidate) => candidate === state).length;
+    return count === 0 ? [] : [`${count} ${label}`];
+  });
   return [`+${states.length} more below`, ...actionable].join(" · ");
 }
 
@@ -150,7 +151,9 @@ export function rowSentence(args: {
   const plan =
     args.plan.kind === "shared"
       ? `${args.plan.completed} of ${args.plan.total} done${
-          args.plan.fromEarlierTurn ? ", plan last updated before this turn" : ""
+          args.plan.fromEarlierTurn
+            ? ", plan last updated before this turn"
+            : ""
         }`
       : args.plan.kind === "none"
         ? "no plan shared"
@@ -227,8 +230,7 @@ function rowTextLines(
     now,
   });
   const plan = row.plan;
-  const elapsed =
-    row.activity === null ? null : elapsedText(row.activity, now);
+  const elapsed = row.activity === null ? null : elapsedText(row.activity, now);
   return [
     head,
     ...(row.request === null
@@ -268,7 +270,10 @@ export function formatWorkersText(
   const states = workerStates(snapshot);
   return states.length === 0
     ? "No workers below this thread."
-    : [headerSummary(states, snapshot.complete), ...lines(snapshot.forest, 0)].join("\n");
+    : [
+        headerSummary(states, snapshot.complete),
+        ...lines(snapshot.forest, 0),
+      ].join("\n");
 }
 
 export interface NestedRows {
@@ -304,7 +309,9 @@ export function foldLongIdle(
   const isLongIdle = (node: WorkerNode) => {
     const subtree = allNodes([node]);
     return (
-      subtree.every((member) => workerState(member.entry, freshness) === "idle") &&
+      subtree.every(
+        (member) => workerState(member.entry, freshness) === "idle",
+      ) &&
       Math.max(...subtree.map((member) => member.entry.updatedAt)) <
         now - LONG_IDLE_FOLD_MS
     );

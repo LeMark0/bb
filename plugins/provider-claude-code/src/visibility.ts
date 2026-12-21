@@ -8,6 +8,7 @@ import {
   type ProviderRawEventDescription,
   type ProviderVisibilityMetadata,
 } from "@get-bb/plugin-sdk/provider-bridge";
+import { claudeBlockingInformationalSystemMessageSchema } from "./schemas.js";
 
 function getMessageContentTypes(message: Record<string, unknown>): string[] {
   const messagePayload = getRecordProperty(message, "message");
@@ -44,11 +45,13 @@ type ClaudeSystemSubtype =
   | "background_tasks_changed"
   | "commands_changed"
   | "compact_boundary"
+  | "dev_intent"
   | "elicitation_complete"
   | "files_persisted"
   | "hook_progress"
   | "hook_response"
   | "hook_started"
+  | "informational"
   | "init"
   | "local_command_output"
   | "memory_recall"
@@ -60,6 +63,7 @@ type ClaudeSystemSubtype =
   | "permission_denied"
   | "plugin_install"
   | "session_state_changed"
+  | "session_title_changed"
   | "status"
   | "task_notification"
   | "task_progress"
@@ -137,6 +141,7 @@ interface ClaudeUserRawEvent {
 interface ClaudeSystemRawEvent {
   kind: "sdk/system";
   subtype: ClaudeSystemSubtype;
+  blocksContinuation: boolean;
 }
 
 interface ClaudeResultRawEvent {
@@ -224,11 +229,13 @@ function toClaudeSystemSubtype(
     case "background_tasks_changed":
     case "commands_changed":
     case "compact_boundary":
+    case "dev_intent":
     case "elicitation_complete":
     case "files_persisted":
     case "hook_progress":
     case "hook_response":
     case "hook_started":
+    case "informational":
     case "init":
     case "local_command_output":
     case "memory_recall":
@@ -240,6 +247,7 @@ function toClaudeSystemSubtype(
     case "permission_denied":
     case "plugin_install":
     case "session_state_changed":
+    case "session_title_changed":
     case "status":
     case "task_notification":
     case "task_progress":
@@ -397,6 +405,9 @@ function parseClaudeRawEvent(event: JsonRpcMessage): ClaudeRawEvent {
       return {
         kind: "sdk/system",
         subtype: toClaudeSystemSubtype(getStringProperty(message, "subtype")),
+        blocksContinuation:
+          claudeBlockingInformationalSystemMessageSchema.safeParse(message)
+            .success,
       };
 
     case "user":
@@ -488,6 +499,11 @@ function describeParsedClaudeRawEvent(
 
     case "sdk/system":
       switch (event.subtype) {
+        case "informational":
+          return {
+            kind: "sdk/system:informational",
+            coverage: event.blocksContinuation ? "normalized" : "unknown",
+          };
         case "compact_boundary":
           return {
             kind: "sdk/system:compact_boundary",
@@ -513,6 +529,7 @@ function describeParsedClaudeRawEvent(
           };
         case "init":
         case "commands_changed":
+        case "dev_intent":
         case "elicitation_complete":
         case "files_persisted":
         case "hook_progress":
@@ -524,6 +541,7 @@ function describeParsedClaudeRawEvent(
         case "notification":
         case "plugin_install":
         case "session_state_changed":
+        case "session_title_changed":
         case "thinking_tokens":
         case "ui_focus":
         case "ui_invalidate":

@@ -62,6 +62,7 @@ function installHooks(registry: HookRegistry): void {
       value: await run(),
     }),
     decisionTimeoutMs: 10_000,
+    isLoadingPlugins: () => false,
   });
 }
 
@@ -211,6 +212,7 @@ describe("the requested queue drain", () => {
         status: "idle",
       });
       createQueuedThreadMessage(harness.db, harness.deps.hub, {
+        senderUserId: null,
         threadId: thread.id,
         content: textInput(
           "Child was interrupted because its host connection was lost.",
@@ -286,6 +288,7 @@ describe("the requested queue drain", () => {
         senderThreadId: "thr_sender",
       });
       const system = createQueuedThreadMessage(harness.db, harness.deps.hub, {
+        senderUserId: null,
         threadId: thread.id,
         content: textInput("System notice"),
         model: "gpt-5",
@@ -332,6 +335,7 @@ describe("the requested queue drain", () => {
       vi.useFakeTimers();
       let attempts = 0;
       installHooks({
+        "thread.delete_finalize": [],
         "message.dispatch": [
           {
             pluginId: "limiter",
@@ -381,6 +385,7 @@ describe("the requested queue drain", () => {
       let released = false;
       let attempts = 0;
       installHooks({
+        "thread.delete_finalize": [],
         "message.dispatch": [
           {
             pluginId: "limiter",
@@ -398,6 +403,7 @@ describe("the requested queue drain", () => {
         status: "idle",
       });
       await acceptThreadSendRequest(harness.deps, {
+        senderUserId: null,
         payload: { input: textInput("plugin-held lead"), mode: "auto" },
         thread,
       });
@@ -440,6 +446,7 @@ describe("the requested queue drain", () => {
         let released = first === "plugin-first";
         let attempts = 0;
         installHooks({
+          "thread.delete_finalize": [],
           "message.dispatch": [
             {
               pluginId: "limiter",
@@ -523,6 +530,7 @@ describe("the requested queue drain", () => {
     async (kind) => {
       await withTestHarness(async (harness) => {
         installHooks({
+          "thread.delete_finalize": [],
           "message.dispatch": [
             {
               pluginId: "limiter",
@@ -595,6 +603,7 @@ describe("the requested queue drain", () => {
       await withTestHarness(async (harness) => {
         let attempts = 0;
         installHooks({
+          "thread.delete_finalize": [],
           "message.dispatch": [
             {
               pluginId: "limiter",
@@ -657,12 +666,16 @@ describe("the requested queue drain", () => {
   it("leaves rows on core waits alone", async () => {
     await withTestHarness(async (harness) => {
       const seen: string[] = [];
-      const registry: HookRegistry = { "message.dispatch": [] };
+      const registry: HookRegistry = {
+        "message.dispatch": [],
+        "thread.delete_finalize": [],
+      };
       const { thread } = seedRunnableThread(harness, {
         hostId: "host-core-wait",
         status: "active",
       });
       await acceptThreadSendRequest(harness.deps, {
+        senderUserId: null,
         payload: {
           input: textInput("after this turn"),
           mode: "queue-if-active",
@@ -690,7 +703,10 @@ describe("the requested queue drain", () => {
   it("honours the re-queue pacing so a plugin that stays full is not re-asked in a loop", async () => {
     await withTestHarness(async (harness) => {
       let passes = 0;
-      const registry: HookRegistry = { "message.dispatch": [] };
+      const registry: HookRegistry = {
+        "message.dispatch": [],
+        "thread.delete_finalize": [],
+      };
       registry["message.dispatch"].push({
         pluginId: "limiter",
         handler: () => {
@@ -704,6 +720,7 @@ describe("the requested queue drain", () => {
         status: "idle",
       });
       await acceptThreadSendRequest(harness.deps, {
+        senderUserId: null,
         payload: { input: textInput("held work"), mode: "auto" },
         thread,
       });
@@ -720,7 +737,10 @@ describe("the requested queue drain", () => {
     await withTestHarness(async (harness) => {
       let admit = false;
       const seen: string[] = [];
-      const registry: HookRegistry = { "message.dispatch": [] };
+      const registry: HookRegistry = {
+        "message.dispatch": [],
+        "thread.delete_finalize": [],
+      };
       registry["message.dispatch"].push({
         pluginId: "limiter",
         handler: (context) => {
@@ -736,6 +756,7 @@ describe("the requested queue drain", () => {
         status: "idle",
       }).thread;
       await acceptThreadSendRequest(harness.deps, {
+        senderUserId: null,
         payload: { input: textInput("first in"), mode: "auto" },
         thread: first,
       });
@@ -744,6 +765,7 @@ describe("the requested queue drain", () => {
         status: "idle",
       }).thread;
       await acceptThreadSendRequest(harness.deps, {
+        senderUserId: null,
         payload: { input: textInput("second in"), mode: "auto" },
         thread: second,
       });
@@ -801,7 +823,10 @@ describe("requesting a drain", () => {
   it("coalesces a burst of requests into one walk", async () => {
     await withTestHarness(async (harness) => {
       let passes = 0;
-      const registry: HookRegistry = { "message.dispatch": [] };
+      const registry: HookRegistry = {
+        "message.dispatch": [],
+        "thread.delete_finalize": [],
+      };
       registry["message.dispatch"].push({
         pluginId: "limiter",
         handler: () => {
@@ -815,6 +840,7 @@ describe("requesting a drain", () => {
         status: "idle",
       });
       await acceptThreadSendRequest(harness.deps, {
+        senderUserId: null,
         payload: { input: textInput("held work"), mode: "auto" },
         thread,
       });
@@ -969,6 +995,7 @@ describe("a thread-ready wake during a running drain", () => {
       });
       let wokeDuringDrain = false;
       installHooks({
+        "thread.delete_finalize": [],
         "message.dispatch": [
           {
             pluginId: "limiter",
@@ -1021,6 +1048,7 @@ describe("a targeted attempt that holds its claim while the turn completes", () 
         status: "active",
       });
       installHooks({
+        "thread.delete_finalize": [],
         "message.dispatch": [
           {
             pluginId: "limiter",

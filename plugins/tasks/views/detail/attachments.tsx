@@ -17,8 +17,10 @@ import {
 } from "@/components/ui/collapsible";
 import { ConfirmDeleteDialogContent } from "@/components/ui/confirm-delete-dialog";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { ActivityMotion } from "@/components/ui/activity-motion";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
+import { isNonImeKey } from "@/lib/ime-keyboard";
 
 let tokenPromise: Promise<string> | null = null;
 
@@ -86,7 +88,7 @@ export function Lightbox({
 }) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (!isNonImeKey(event, "Escape")) return;
       event.preventDefault();
       event.stopPropagation();
       onClose();
@@ -129,7 +131,12 @@ export function Lightbox({
 function RemovalSpinner() {
   return (
     <span role="status" aria-label="Removing" className="inline-flex">
-      <Icon name="Spinner" className="size-3.5 animate-spin" aria-hidden />
+      <ActivityMotion
+        motion="spin"
+        icon="Spinner"
+        iconClassName="size-3.5"
+        aria-hidden
+      />
     </span>
   );
 }
@@ -434,7 +441,12 @@ export function TaskAttachments({
           }}
         >
           {uploading ? (
-            <Icon name="Spinner" className="size-4 animate-spin" />
+            <ActivityMotion
+              motion="spin"
+              icon="Spinner"
+              iconClassName="size-4"
+              aria-hidden
+            />
           ) : (
             <Icon name="Paperclip" className="size-4" />
           )}

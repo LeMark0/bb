@@ -2,7 +2,12 @@ import type {
   ThreadListFilters,
   ThreadSearchFilters,
   EnvironmentFilePreviewSource,
+  PluginMentionTrigger,
 } from "@bb/client-core";
+import {
+  DEFAULT_SIDEBAR_THREAD_PAGE_LIMIT,
+  type WorkspacePathSearchFolders,
+} from "@bb/server-contract";
 import {
   DEFAULT_THREAD_STORAGE_FILE_LIST_OPTIONS,
   type ThreadStorageFileListOptions,
@@ -25,6 +30,7 @@ export const PROJECT_SOURCE_BRANCHES_QUERY_KEY = "projectSourceBranches";
 const PROJECT_DEFAULT_EXECUTION_OPTIONS_QUERY_KEY =
   "projectDefaultExecutionOptions";
 const PROJECT_PROMPT_HISTORY_QUERY_KEY = "projectPromptHistory";
+const PROJECT_SOURCE_FOLDERS_QUERY_KEY = "projectSourceFolders";
 export const SIDEBAR_NAVIGATION_QUERY_KEY = "sidebarNavigation";
 export const THREADS_QUERY_KEY = "threads";
 const THREAD_SEARCH_QUERY_KEY = "threadSearch";
@@ -64,6 +70,7 @@ const SYSTEM_CLI_SKILLS_QUERY_KEY = "systemCliSkills";
 const SYSTEM_CLI_COMMAND_QUERY_KEY = "systemCliCommand";
 const SYSTEM_VERSION_QUERY_KEY = "systemVersion";
 const SYSTEM_APP_UPDATE_QUERY_KEY = "systemAppUpdate";
+const SYSTEM_MOBILE_APP_RELEASES_QUERY_KEY = "systemMobileAppReleases";
 const SERVER_MOVE_STATUS_QUERY_KEY = "serverMoveStatus";
 const HOST_PROVIDER_CLI_STATUS_QUERY_KEY = "hostProviderCliStatus";
 const HOST_PROVIDER_CLI_INSTALL_JOBS_QUERY_KEY = "hostProviderCliInstallJobs";
@@ -71,12 +78,11 @@ const SYSTEM_PROVIDER_STATES_QUERY_KEY = "systemProviderStates";
 const HOST_PROVIDER_STATE_QUERY_KEY = "hostProviderState";
 const HOST_PATH_EXISTENCE_QUERY_KEY = "hostPathExistence";
 const PROJECT_SKILLS_QUERY_KEY = "projectSkills";
-export const SKILL_CONTENT_QUERY_KEY = "skillContent";
-export const SKILL_FILES_QUERY_KEY = "skillFiles";
 const PLUGIN_LIST_QUERY_KEY = "plugin-list";
 const PLUGIN_SAFE_MODE_QUERY_KEY = "plugin-safe-mode";
 const PLUGIN_SETTINGS_VIEW_QUERY_KEY = "plugin-settings-view";
 const PLUGIN_CONTRIBUTIONS_QUERY_KEY = "plugin-contributions";
+const PLUGIN_MENTION_SEARCH_QUERY_KEY = "plugin-mention-search";
 const PLUGIN_SDK_SETTINGS_QUERY_KEY = "plugin-settings";
 const PLUGIN_SOURCE_QUERY_KEY = "plugin-source";
 const PLUGIN_CATALOG_SEARCH_QUERY_KEY = "plugin-catalog-search";
@@ -109,7 +115,8 @@ export interface ArchivedThreadsListFilters {
 export const ARCHIVED_THREADS_LIST_KIND = "archivedList";
 
 type HostsQueryKey =
-  readonly [typeof HOSTS_QUERY_KEY] | readonly [typeof HOSTS_QUERY_KEY, true];
+  | readonly [typeof HOSTS_QUERY_KEY]
+  | readonly [typeof HOSTS_QUERY_KEY, true];
 type HostQueryId = string | null | undefined;
 type HostQueryKey = readonly [typeof HOST_QUERY_KEY, HostQueryId];
 type AllHostQueryKeyPrefix = readonly [typeof HOST_QUERY_KEY];
@@ -132,6 +139,18 @@ type ProjectSourceBranchesQueryKeyPrefix = readonly [
   typeof PROJECT_SOURCE_BRANCHES_QUERY_KEY,
   string,
 ];
+type ProjectSourceFoldersQueryKey = readonly [
+  typeof PROJECT_SOURCE_FOLDERS_QUERY_KEY,
+  string,
+  string,
+];
+type ProjectSourceFoldersQueryKeyPrefix = readonly [
+  typeof PROJECT_SOURCE_FOLDERS_QUERY_KEY,
+  string,
+];
+type AllProjectSourceFoldersQueryKeyPrefix = readonly [
+  typeof PROJECT_SOURCE_FOLDERS_QUERY_KEY,
+];
 type ProjectDefaultExecutionOptionsQueryKey = readonly [
   typeof PROJECT_DEFAULT_EXECUTION_OPTIONS_QUERY_KEY,
   string,
@@ -152,6 +171,7 @@ type ProjectPathsQueryKey = readonly [
   number,
   boolean,
   boolean,
+  WorkspacePathSearchFolders,
 ];
 type ProjectPathsQueryKeyPrefix = readonly [
   typeof PROJECT_PATHS_QUERY_KEY,
@@ -383,6 +403,7 @@ type EnvironmentPathsQueryKey = readonly [
   number,
   boolean,
   boolean,
+  WorkspacePathSearchFolders,
 ];
 type EnvironmentPathsQueryKeyPrefix = readonly [
   typeof ENVIRONMENT_PATHS_QUERY_KEY,
@@ -419,6 +440,9 @@ type SystemCliSkillsQueryKey = readonly [typeof SYSTEM_CLI_SKILLS_QUERY_KEY];
 type SystemCliCommandQueryKey = readonly [typeof SYSTEM_CLI_COMMAND_QUERY_KEY];
 type SystemVersionQueryKey = readonly [typeof SYSTEM_VERSION_QUERY_KEY];
 type SystemAppUpdateQueryKey = readonly [typeof SYSTEM_APP_UPDATE_QUERY_KEY];
+type SystemMobileAppReleasesQueryKey = readonly [
+  typeof SYSTEM_MOBILE_APP_RELEASES_QUERY_KEY,
+];
 type ServerMoveStatusQueryKey = readonly [typeof SERVER_MOVE_STATUS_QUERY_KEY];
 type HostProviderCliStatusQueryKey = readonly [
   typeof HOST_PROVIDER_CLI_STATUS_QUERY_KEY,
@@ -484,6 +508,14 @@ export function hostQueryKey(hostId: HostQueryId): HostQueryKey {
   return [HOST_QUERY_KEY, hostId];
 }
 
+const REMOVED_HOST_QUERY_KEY = "removedHost";
+
+export function removedHostQueryKey(
+  hostId: string,
+): readonly [typeof REMOVED_HOST_QUERY_KEY, string] {
+  return [REMOVED_HOST_QUERY_KEY, hostId];
+}
+
 export function allHostQueryKeyPrefix(): AllHostQueryKeyPrefix {
   return [HOST_QUERY_KEY];
 }
@@ -538,6 +570,7 @@ export function projectPathsQueryKey(
   limit: number,
   includeFiles: boolean,
   includeDirectories: boolean,
+  folders: WorkspacePathSearchFolders,
 ): ProjectPathsQueryKey {
   return [
     PROJECT_PATHS_QUERY_KEY,
@@ -548,6 +581,7 @@ export function projectPathsQueryKey(
     limit,
     includeFiles,
     includeDirectories,
+    folders,
   ];
 }
 
@@ -583,6 +617,7 @@ export function environmentPathsQueryKey(
   limit: number,
   includeFiles: boolean,
   includeDirectories: boolean,
+  folders: WorkspacePathSearchFolders,
 ): EnvironmentPathsQueryKey {
   return [
     ENVIRONMENT_PATHS_QUERY_KEY,
@@ -591,6 +626,7 @@ export function environmentPathsQueryKey(
     limit,
     includeFiles,
     includeDirectories,
+    folders,
   ];
 }
 
@@ -610,6 +646,23 @@ export function projectDefaultExecutionOptionsQueryKey({
   projectId,
 }: ProjectDefaultExecutionOptionsQueryKeyArgs): ProjectDefaultExecutionOptionsQueryKey {
   return [PROJECT_DEFAULT_EXECUTION_OPTIONS_QUERY_KEY, projectId];
+}
+
+export function projectSourceFoldersQueryKey(
+  projectId: string,
+  sourceId: string,
+): ProjectSourceFoldersQueryKey {
+  return [PROJECT_SOURCE_FOLDERS_QUERY_KEY, projectId, sourceId];
+}
+
+export function projectSourceFoldersQueryKeyPrefix(
+  projectId: string,
+): ProjectSourceFoldersQueryKeyPrefix {
+  return [PROJECT_SOURCE_FOLDERS_QUERY_KEY, projectId];
+}
+
+export function allProjectSourceFoldersQueryKeyPrefix(): AllProjectSourceFoldersQueryKeyPrefix {
+  return [PROJECT_SOURCE_FOLDERS_QUERY_KEY];
 }
 
 export function projectPromptHistoryQueryKeyPrefix(): ProjectPromptHistoryQueryKeyPrefix {
@@ -651,6 +704,18 @@ export function projectSourceBranchesQueryKeyPrefix(
 
 export function sidebarNavigationQueryKey(): SidebarNavigationQueryKey {
   return [SIDEBAR_NAVIGATION_QUERY_KEY];
+}
+
+export function compactSidebarNavigationQueryKey(
+  limit = DEFAULT_SIDEBAR_THREAD_PAGE_LIMIT,
+) {
+  return [SIDEBAR_NAVIGATION_QUERY_KEY, "compact", limit] as const;
+}
+
+export function compactSidebarPagesQueryKey(
+  limit = DEFAULT_SIDEBAR_THREAD_PAGE_LIMIT,
+) {
+  return [SIDEBAR_NAVIGATION_QUERY_KEY, "compact-pages", limit] as const;
 }
 
 export function threadsQueryKey(): ThreadsQueryKey {
@@ -1023,6 +1088,10 @@ export function systemAppUpdateQueryKey(): SystemAppUpdateQueryKey {
   return [SYSTEM_APP_UPDATE_QUERY_KEY];
 }
 
+export function systemMobileAppReleasesQueryKey(): SystemMobileAppReleasesQueryKey {
+  return [SYSTEM_MOBILE_APP_RELEASES_QUERY_KEY];
+}
+
 export function serverMoveStatusQueryKey(): ServerMoveStatusQueryKey {
   return [SERVER_MOVE_STATUS_QUERY_KEY];
 }
@@ -1119,20 +1188,12 @@ export function projectSkillsQueryKey(projectId: string) {
   return [PROJECT_SKILLS_QUERY_KEY, projectId] as const;
 }
 
-export function skillContentQueryKey(
-  projectId: string,
-  skillId: string,
-  path: string,
-) {
-  return [SKILL_CONTENT_QUERY_KEY, projectId, skillId, path] as const;
-}
-
-export function skillFilesQueryKey(projectId: string, skillId: string) {
-  return [SKILL_FILES_QUERY_KEY, projectId, skillId] as const;
-}
-
 export function pluginListQueryKey(enabled: boolean) {
   return [PLUGIN_LIST_QUERY_KEY, enabled] as const;
+}
+
+export function pluginShellSummaryQueryKey() {
+  return [PLUGIN_LIST_QUERY_KEY, "shell-summary"] as const;
 }
 
 export function allPluginListQueryKeyPrefix() {
@@ -1157,6 +1218,32 @@ export function pluginContributionsQueryKey() {
 
 export function allPluginContributionsQueryKeyPrefix() {
   return [PLUGIN_CONTRIBUTIONS_QUERY_KEY] as const;
+}
+
+interface PluginMentionSearchScope {
+  trigger: PluginMentionTrigger;
+  projectId: string | null;
+  threadId: string | null;
+}
+
+export function pluginMentionSearchScopeQueryKeyPrefix(
+  scope: PluginMentionSearchScope,
+) {
+  return [
+    PLUGIN_MENTION_SEARCH_QUERY_KEY,
+    scope.trigger,
+    scope.projectId,
+    scope.threadId,
+  ] as const;
+}
+
+export function pluginMentionSearchQueryKey(
+  scope: PluginMentionSearchScope & { query: string },
+) {
+  return [
+    ...pluginMentionSearchScopeQueryKeyPrefix(scope),
+    scope.query,
+  ] as const;
 }
 
 export function pluginSdkSettingsQueryKey(pluginId: string) {

@@ -112,6 +112,7 @@ async function tell(
   },
 ): Promise<void> {
   await sendThreadMessage(harness.deps, {
+    senderUserId: null,
     originPluginId: null,
     environment: family.environment,
     payload: {
@@ -358,6 +359,7 @@ describe("approval escalation for a parent's continuation", () => {
       const family = seedFamily(harness, { value: 10 });
 
       await sendThreadMessage(harness.deps, {
+        senderUserId: null,
         originPluginId: null,
         environment: family.environment,
         payload: {
@@ -383,6 +385,7 @@ describe("approval escalation for a parent's continuation", () => {
       const family = seedFamily(harness, { value: 11 });
 
       await sendThreadMessage(harness.deps, {
+        senderUserId: null,
         originPluginId: null,
         environment: family.environment,
         payload: {
@@ -685,6 +688,7 @@ describe("approval escalation for a parent's continuation through provisioning",
 
       await expect(
         dispatchTurnDuringReprovision({
+          senderUserId: null,
           originPluginId: null,
           deps: harness.deps,
           environment,

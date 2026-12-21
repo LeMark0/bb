@@ -1,4 +1,5 @@
 import { MobileAppSection } from "@/components/settings/MobileAppSection";
+import { DevicesSettingsSection } from "@/components/settings/DevicesSettingsSection";
 import { CliCommandSettingsSectionContent } from "@/components/settings/CliCommandSettingsSection";
 import { CliSkillsSettingsSectionContent } from "@/components/settings/CliSkillsSettingsSection";
 import { useEffect, useRef, useState } from "react";
@@ -20,7 +21,7 @@ import { VoiceInputSettingsSectionContent } from "@/components/settings/VoiceInp
 import { AiServicesSettingsSection } from "@/components/settings/AiServicesSettingsSection";
 import { ArchivedThreadsSettingsSection } from "@/components/settings/ArchivedThreadsSettingsSection";
 import { CommunitySettingsSection } from "@/components/settings/CommunitySettingsSection";
-import { FileOpenersSettingsSection } from "@/components/settings/FileOpenersSettingsSection";
+import { FileOpenerChoicesSection } from "@/components/settings/PluginChoiceSettings";
 import { KeyboardSettingsSection } from "@/components/settings/KeyboardSettingsSection";
 import { MarketplacesSettingsSection } from "@/components/settings/MarketplacesSettingsSection";
 import { MachineEnvironmentSettings } from "@/components/settings/MachineEnvironmentSettings";
@@ -126,6 +127,7 @@ function useSettingsStoryState() {
   const [steerActiveThreadOnEnter, setSteerActiveThreadOnEnter] =
     useState(false);
   const [confirmThreadArchive, setConfirmThreadArchive] = useState(true);
+  const [confirmDesktopQuit, setConfirmDesktopQuit] = useState(true);
   const [keepHistoryAfterContextClear, setKeepHistoryAfterContextClear] =
     useState(false);
   const [summarizeShellCommands, setSummarizeShellCommands] = useState(true);
@@ -151,6 +153,8 @@ function useSettingsStoryState() {
     steerActiveThreadOnEnter,
     confirmThreadArchive,
     setConfirmThreadArchive,
+    confirmDesktopQuit,
+    setConfirmDesktopQuit,
     keepHistoryAfterContextClear,
     setKeepHistoryAfterContextClear,
     summarizeShellCommands,
@@ -204,6 +208,9 @@ function GeneralSettingsStory({
       <GeneralSettingsSection
         resumeThreadsAfterRestart={resumeThreadsAfterRestart}
         onResumeThreadsAfterRestartChange={setResumeThreadsAfterRestart}
+        confirmDesktopQuit={state.confirmDesktopQuit}
+        desktopQuitConfirmationAvailable={desktopBrowserAvailable}
+        onConfirmDesktopQuitChange={state.setConfirmDesktopQuit}
         confirmThreadArchive={state.confirmThreadArchive}
         onConfirmThreadArchiveChange={state.setConfirmThreadArchive}
         keepHistoryAfterContextClear={state.keepHistoryAfterContextClear}
@@ -223,7 +230,6 @@ function GeneralSettingsStory({
           state.setNavigateToThreadAfterCreate
         }
         onOpenLinksInAppBrowserChange={state.setOpenLinksInAppBrowser}
-        onReplaySetupGuide={() => {}}
         onRewriteLocalhostLinksChange={state.setRewriteLocalhostLinks}
         onSteerActiveThreadOnEnterChange={state.setSteerActiveThreadOnEnter}
         openLinksInAppBrowser={state.openLinksInAppBrowser}
@@ -308,7 +314,7 @@ function FilePreferencesStory() {
         onRequestAccess={async () => true}
         targets={connectedTargets}
       />
-      <FileOpenersSettingsSection />
+      <FileOpenerChoicesSection />
     </>
   );
 }
@@ -391,12 +397,19 @@ function SettingsStoryContent({ route }: { route: SettingsStoryRoute }) {
       return <SettingsUpdatesStory />;
     case "mobile":
       return <MobileAppSection />;
+    case "devices":
+      return <DevicesSettingsSection />;
     case "experiments":
       return <ExperimentsStory />;
     case "marketplaces":
       return <MarketplacesSettingsSection />;
     case "community":
-      return <CommunitySettingsSection />;
+      return (
+        <CommunitySettingsSection
+          setupGuideDisabled={false}
+          onReplaySetupGuide={() => undefined}
+        />
+      );
     case "archived":
       return <ArchivedThreadsSettingsSection />;
     case "general":

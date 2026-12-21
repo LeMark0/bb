@@ -23,6 +23,7 @@ import {
   type LabelFilterOption,
 } from "./lib.js";
 import { LIST_SEARCH_MAX_LENGTH } from "./list-search.js";
+import { isNonImeKey } from "@/lib/ime-keyboard";
 
 function toggled<T>(values: readonly T[], value: T, checked: boolean): T[] {
   if (checked) return values.includes(value) ? [...values] : [...values, value];
@@ -135,7 +136,7 @@ function SearchField({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
+          if (!isNonImeKey(event, "Escape")) return;
           if (value.length === 0) {
             event.currentTarget.blur();
             return;
@@ -328,17 +329,17 @@ export function ListFilterBar({
               ))}
           </FilterChip>
         ) : null}
-        {hasActiveFilters(filters) ? (
-          <button
-            type="button"
-            onClick={() => onChange(EMPTY_FILTERS)}
-            className="flex h-6 shrink-0 items-center gap-1 rounded-md border border-dashed border-border px-2.5 text-xs text-muted-foreground hover:border-input hover:text-foreground max-md:pointer-coarse:h-8"
-          >
-            <Icon name="X" className="size-3" />
-            Clear
-          </button>
-        ) : null}
       </div>
+      {hasActiveFilters(filters) ? (
+        <button
+          type="button"
+          onClick={() => onChange(EMPTY_FILTERS)}
+          className="flex h-6 shrink-0 items-center gap-1 rounded-md border border-dashed border-border px-2.5 text-xs text-muted-foreground hover:border-input hover:text-foreground max-md:pointer-coarse:h-8"
+        >
+          <Icon name="X" className="size-3" />
+          Clear
+        </button>
+      ) : null}
       <SortChip sort={sort} onChange={onSortChange} />
       <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-subtle-foreground">
         {taskCount === undefined

@@ -14,8 +14,9 @@ import {
   activityTextClass,
   type ActivityRowState,
 } from "@bb/shared-ui/activity-row-styles";
+import { ActivityMotion } from "@bb/shared-ui/activity-motion";
 import { Button } from "@bb/shared-ui/button";
-import { Icon, type IconName } from "@bb/shared-ui/icon";
+import type { IconName } from "@bb/shared-ui/icon";
 import { cn } from "@bb/shared-ui/lib/utils";
 
 type PlanStepStatus = NonNullable<ThreadEventPlanStep["status"]>;
@@ -125,9 +126,11 @@ function ChecklistStep({
         </span>
       ) : null}
       <span aria-hidden="true" className="flex h-5 shrink-0 items-center">
-        <Icon
-          name={spinning ? "Spinner" : current ? "Circle" : STEP_ICON[status]}
-          className={cn(
+        <ActivityMotion
+          motion="spin"
+          active={spinning}
+          icon={spinning ? "Spinner" : current ? "Circle" : STEP_ICON[status]}
+          iconClassName={cn(
             "size-3.5",
             lead
               ? "text-foreground"
@@ -136,7 +139,6 @@ function ChecklistStep({
                 : status === "pending"
                   ? UPCOMING_CLASS
                   : activityIconClass(state),
-            spinning && "animate-spin motion-reduce:animate-none",
           )}
         />
       </span>

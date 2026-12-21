@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import type { ListFilterState } from "./filter-bar.js";
 import type { TaskSort } from "../../shared/pagination.js";
+import { searchTerms } from "./list-search.js";
 
 const STORAGE_PREFIX = "bb-tasks:list-scroll:";
 
@@ -30,8 +31,9 @@ export function listScrollScopeKey(params: {
   const statuses = JSON.stringify([...params.filters.statuses].sort());
   const priorities = JSON.stringify([...params.filters.priorities].sort());
   const labels = JSON.stringify([...params.filters.labelNames].sort());
-  const search = JSON.stringify(params.search);
-  return `${list}|s=${statuses}|p=${priorities}|l=${labels}|sort=${params.sort}|q=${search}`;
+  const base = `${list}|s=${statuses}|p=${priorities}|l=${labels}|sort=${params.sort}`;
+  const query = searchTerms(params.search).join(" ");
+  return query === "" ? base : `${base}|q=${JSON.stringify(query)}`;
 }
 
 export function readListScroll(scopeKey: string): number | null {

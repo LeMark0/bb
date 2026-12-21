@@ -38,6 +38,7 @@ interface DispatchTurnDuringReprovisionArgs {
   progressSenders?: string[];
   retryOf?: TurnRequestRetryMarker;
   senderThreadId: string | null;
+  senderUserId: string | null;
   systemMessageKind?: SystemMessageKind;
   systemMessageSubject?: SystemMessageSubject | null;
   thread: Thread;
@@ -96,6 +97,7 @@ export async function dispatchTurnDuringReprovision(
         : {}),
       ...(args.retryOf !== undefined ? { retryOf: args.retryOf } : {}),
       senderThreadId: args.senderThreadId,
+      senderUserId: args.senderUserId,
       systemMessageKind: args.systemMessageKind,
       systemMessageSubject: args.systemMessageSubject,
       provider: {

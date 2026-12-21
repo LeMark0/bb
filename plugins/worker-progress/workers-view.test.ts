@@ -34,7 +34,9 @@ describe("headerSummary", () => {
   });
 
   it("never claims all idle when the list was cut short", () => {
-    expect(headerSummary(["idle", "idle"], false)).toBe("Workers · some not shown");
+    expect(headerSummary(["idle", "idle"], false)).toBe(
+      "Workers · some not shown",
+    );
     expect(headerSummary(["working"], false)).toBe(
       "Workers · some not shown · 1 working",
     );
@@ -53,7 +55,14 @@ describe("headerSummary", () => {
 describe("belowFoldSummary", () => {
   it("counts hidden rows and names the actionable ones without working rows", () => {
     expect(
-      belowFoldSummary(["working", "idle", "error", "idle", "starting", "working"]),
+      belowFoldSummary([
+        "working",
+        "idle",
+        "error",
+        "idle",
+        "starting",
+        "working",
+      ]),
     ).toBe("+6 more below · 1 error · 1 starting");
   });
 });
@@ -64,12 +73,38 @@ describe("foldLongIdle", () => {
   const recent = now - 5 * 60_000;
   const forest = buildWorkerForest("thr_root", [
     listEntry({ id: "old", status: "idle", updatedAt: old, createdAt: 1 }),
-    listEntry({ id: "old-child", parentThreadId: "old", status: "idle", updatedAt: old, createdAt: 2 }),
+    listEntry({
+      id: "old-child",
+      parentThreadId: "old",
+      status: "idle",
+      updatedAt: old,
+      createdAt: 2,
+    }),
     listEntry({ id: "busy", createdAt: 3 }),
-    listEntry({ id: "old-under-busy", parentThreadId: "busy", status: "idle", updatedAt: old, createdAt: 4 }),
-    listEntry({ id: "recent", status: "idle", updatedAt: recent, createdAt: 5 }),
-    listEntry({ id: "old-with-busy-child", status: "idle", updatedAt: old, createdAt: 6 }),
-    listEntry({ id: "busy-child", parentThreadId: "old-with-busy-child", createdAt: 7 }),
+    listEntry({
+      id: "old-under-busy",
+      parentThreadId: "busy",
+      status: "idle",
+      updatedAt: old,
+      createdAt: 4,
+    }),
+    listEntry({
+      id: "recent",
+      status: "idle",
+      updatedAt: recent,
+      createdAt: 5,
+    }),
+    listEntry({
+      id: "old-with-busy-child",
+      status: "idle",
+      updatedAt: old,
+      createdAt: 6,
+    }),
+    listEntry({
+      id: "busy-child",
+      parentThreadId: "old-with-busy-child",
+      createdAt: 7,
+    }),
   ]);
 
   it("folds only idle subtrees whose newest update is older than the threshold, counting nested rows", () => {
@@ -88,7 +123,11 @@ describe("foldLongIdle", () => {
       "thr_root",
       allNodes(forest).map((node) =>
         node.entry.id === "old"
-          ? { ...node.entry, status: "active" as const, runtime: { displayStatus: "active" as const } }
+          ? {
+              ...node.entry,
+              status: "active" as const,
+              runtime: { displayStatus: "active" as const, failure: null },
+            }
           : node.entry,
       ),
     );
@@ -120,7 +159,12 @@ describe("statusLine", () => {
       statusLine({ state: "idle", updatedAt: 60_000, lastSeenAt: null, now }),
     ).toBe("Not running · last update 12 min ago");
     expect(
-      statusLine({ state: "error", updatedAt: 10 * 60_000, lastSeenAt: null, now }),
+      statusLine({
+        state: "error",
+        updatedAt: 10 * 60_000,
+        lastSeenAt: null,
+        now,
+      }),
     ).toBe("Stopped with an error · 3 min ago");
     expect(
       statusLine({ state: "working", updatedAt: 0, lastSeenAt: null, now }),
@@ -129,7 +173,12 @@ describe("statusLine", () => {
 
   it("shows when an unknown worker was last seen", () => {
     expect(
-      statusLine({ state: "unknown", updatedAt: 0, lastSeenAt: 0, now: 6 * 60_000 }),
+      statusLine({
+        state: "unknown",
+        updatedAt: 0,
+        lastSeenAt: 0,
+        now: 6 * 60_000,
+      }),
     ).toBe("No update received · last seen 6 min ago");
   });
 });
@@ -144,24 +193,52 @@ describe("idle card", () => {
 
   it("keeps the all-idle header until the coordinator next starts, then hides it", () => {
     const idle = nextIdleCardState(initial, false, false);
-    expect(cardVisibility({ workerCount: 2, anyBusy: false, dismissedWhileIdle: idle.dismissed })).toBe("all-idle");
+    expect(
+      cardVisibility({
+        workerCount: 2,
+        anyBusy: false,
+        dismissedWhileIdle: idle.dismissed,
+      }),
+    ).toBe("all-idle");
 
     const started = nextIdleCardState(idle, false, true);
-    expect(cardVisibility({ workerCount: 2, anyBusy: false, dismissedWhileIdle: started.dismissed })).toBe("hidden");
+    expect(
+      cardVisibility({
+        workerCount: 2,
+        anyBusy: false,
+        dismissedWhileIdle: started.dismissed,
+      }),
+    ).toBe("hidden");
   });
 
   it("does not hide when the coordinator was already running as workers went idle", () => {
-    const running = nextIdleCardState({ ...initial, anyBusy: true, coordinatorRunning: true }, false, true);
+    const running = nextIdleCardState(
+      { ...initial, anyBusy: true, coordinatorRunning: true },
+      false,
+      true,
+    );
     expect(running.dismissed).toBe(false);
   });
 
   it("shows again as soon as a worker runs", () => {
     const dismissed = { ...initial, coordinatorRunning: true, dismissed: true };
     const busy = nextIdleCardState(dismissed, true, true);
-    expect(cardVisibility({ workerCount: 2, anyBusy: true, dismissedWhileIdle: busy.dismissed })).toBe("expanded-or-collapsed");
+    expect(
+      cardVisibility({
+        workerCount: 2,
+        anyBusy: true,
+        dismissedWhileIdle: busy.dismissed,
+      }),
+    ).toBe("expanded-or-collapsed");
   });
 
   it("hides when there are no workers", () => {
-    expect(cardVisibility({ workerCount: 0, anyBusy: false, dismissedWhileIdle: false })).toBe("hidden");
+    expect(
+      cardVisibility({
+        workerCount: 0,
+        anyBusy: false,
+        dismissedWhileIdle: false,
+      }),
+    ).toBe("hidden");
   });
 });

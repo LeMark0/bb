@@ -91,6 +91,7 @@ interface ClientTurnRequestedEventArgs {
   progressSenders?: string[];
   requestMethod: "thread/start" | "turn/start";
   senderThreadId: string | null;
+  senderUserId: string | null;
   source: "spawn" | "tell";
   systemMessageKind?: SystemMessageKind;
   systemMessageSubject?: SystemMessageSubject | null;
@@ -212,6 +213,7 @@ function buildClientTurnRequestedEventData(
         }
       : {}),
     senderThreadId: args.senderThreadId,
+    senderUserId: args.senderUserId,
     ...(args.originPluginId !== null
       ? { originPluginId: args.originPluginId }
       : {}),
@@ -672,7 +674,7 @@ export function buildCwdBranchEntries(
     {
       type: "step",
       key: WORKSPACE_PROVISIONING_STEP_KEYS.workspacePath,
-      text: `Using workspace: ${args.path}`,
+      text: `Using folder: ${args.path}`,
       status: "completed",
       startedAt: now,
     },
