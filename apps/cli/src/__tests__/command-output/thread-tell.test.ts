@@ -2,7 +2,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { IDEMPOTENCY_KEY_HEADER } from "@bb/server-contract";
+import {
+  IDEMPOTENCY_KEY_HEADER,
+  sendMessageRequestSchema,
+} from "@bb/server-contract";
 import { describe, expect, it, vi } from "vitest";
 import * as fixtures from "../helpers/command-output-fixtures.js";
 import {
@@ -127,6 +130,27 @@ describe("bb thread tell command output", () => {
     expect(vi.mocked(console.log).mock.calls.map((call) => call[0])).toEqual([
       "Thread thread-parent progress update held; it goes with the thread's next turn",
     ]);
+  });
+
+  it("bb thread tell --progress from an agent thread sends a request the server accepts", async () => {
+    vi.stubEnv("BB_THREAD_ID", "thread-child");
+    const post = vi.fn(async (_request: { json: unknown }) => ({
+      ok: true,
+      delivery: "sent",
+    }));
+    stubServerApi({ "v1.threads.:id.send.$post": post });
+
+    await runCommand(
+      ["thread", "tell", "thread-parent", "Draft ready", "--progress"],
+      register,
+    );
+
+    const body = sendMessageRequestSchema.parse(post.mock.calls[0]?.[0].json);
+    expect(body).toMatchObject({
+      mode: "steer-if-supported",
+      progress: true,
+      senderThreadId: "thread-child",
+    });
   });
 
   it("bb thread tell --progress says when the update was sent normally instead", async () => {

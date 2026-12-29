@@ -1,10 +1,15 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { AiServices } from "@get-bb/plugin/experimental";
 import type {
-  ExperimentalPluginProviderLineageEntry,
-  PluginProviderOptionsContext,
-} from "@get-bb/plugin-sdk";
-import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+  ProviderLineageEntry,
+  ProviderOptionsContext,
+} from "@get-bb/plugin/server";
+import {
+  createFakePluginHost,
+  fakeService,
+  startPlugin,
+} from "@get-bb/plugin/testing";
 import codexPlugin from "../server.js";
 
 const declaredIconNames = Object.keys(
@@ -14,6 +19,11 @@ const declaredIconNames = Object.keys(
     ) as { bb: { branding: { experimental_icons?: Record<string, string> } } }
   ).bb.branding.experimental_icons ?? {},
 );
+
+const HOST = {
+  pluginId: "provider-codex",
+  experimental_declaredIconNames: declaredIconNames,
+};
 
 const COORDINATOR_THREAD_ID = "thr_coordinatr1";
 const WORKER_THREAD_ID = "thr_reviewer01";
@@ -36,14 +46,11 @@ const coordinatorOverrides = JSON.stringify({
 });
 const akakiyPresets = JSON.stringify({ [AKAKIY_PRESET_ID]: LARGE });
 
-function started(threadId: string): ExperimentalPluginProviderLineageEntry {
+function started(threadId: string): ProviderLineageEntry {
   return { threadId, originPluginId: null, originPluginMetadata: {} };
 }
 
-function fromPreset(
-  threadId: string,
-  presetId: unknown,
-): ExperimentalPluginProviderLineageEntry {
+function fromPreset(threadId: string, presetId: unknown): ProviderLineageEntry {
   return {
     threadId,
     originPluginId: "tasks",
@@ -51,7 +58,7 @@ function fromPreset(
   };
 }
 
-function sideChat(threadId: string): ExperimentalPluginProviderLineageEntry {
+function sideChat(threadId: string): ProviderLineageEntry {
   return {
     threadId,
     originPluginId: "side-chat",
@@ -59,12 +66,9 @@ function sideChat(threadId: string): ExperimentalPluginProviderLineageEntry {
   };
 }
 
-function loadCodexPlugin() {
-  const host = createFakePluginHost({
-    pluginId: "provider-codex",
-    experimental_declaredIconNames: declaredIconNames,
-  });
-  codexPlugin(host.bb);
+async function loadCodexPlugin() {
+  const host = createFakePluginHost(HOST);
+  await startPlugin(codexPlugin, { bb: host.bb });
   const declaration = host.harness.registrations.providerRegistrations.find(
     (entry) => entry.id === "codex",
   );
@@ -74,12 +78,13 @@ function loadCodexPlugin() {
   return { deriveProviderOptions: declaration.deriveProviderOptions, host };
 }
 
-function providerOptions(args: {
-  lineage: readonly ExperimentalPluginProviderLineageEntry[];
+async function providerOptions(args: {
+  lineage: readonly ProviderLineageEntry[];
   model: string;
-  settings: PluginProviderOptionsContext["settings"];
+  settings: ProviderOptionsContext["settings"];
 }) {
-  return loadCodexPlugin().deriveProviderOptions({
+  const { deriveProviderOptions } = await loadCodexPlugin();
+  return deriveProviderOptions({
     threadId: args.lineage[0]?.threadId ?? WORKER_THREAD_ID,
     projectId: "proj_shared",
     model: args.model,
@@ -90,8 +95,8 @@ function providerOptions(args: {
 }
 
 describe("the Codex context window settings", () => {
-  it("are empty by default and leave every thread on the Codex defaults", () => {
-    const { host } = loadCodexPlugin();
+  it("are empty by default and leave every thread on the Codex defaults", async () => {
+    const { host } = await loadCodexPlugin();
 
     expect(host.harness.registrations.settingsDescriptors).toMatchObject({
       contextWindowOverrides: {
@@ -106,7 +111,7 @@ describe("the Codex context window settings", () => {
       },
     });
     expect(
-      providerOptions({
+      await providerOptions({
         lineage: [fromPreset(COORDINATOR_THREAD_ID, AKAKIY_PRESET_ID)],
         model: "gpt-6-astra",
         settings: {},
@@ -202,9 +207,9 @@ describe("the Codex context window settings", () => {
       model: "gpt-6-astra",
       window: {},
     },
-  ])("derives the window for $name", ({ lineage, model, window }) => {
+  ])("derives the window for $name", async ({ lineage, model, window }) => {
     expect(
-      providerOptions({
+      await providerOptions({
         lineage,
         model,
         settings: {
@@ -276,9 +281,9 @@ describe("the Codex context window settings", () => {
       model: "gpt-6.1-sol",
       window: {},
     },
-  ])("$name", ({ overrides, lineage, model, window }) => {
+  ])("$name", async ({ overrides, lineage, model, window }) => {
     expect(
-      providerOptions({
+      await providerOptions({
         lineage,
         model,
         settings: {
@@ -293,9 +298,9 @@ describe("the Codex context window settings", () => {
     });
   });
 
-  it("leaves the compaction limit to Codex when an entry omits it", () => {
+  it("leaves the compaction limit to Codex when an entry omits it", async () => {
     expect(
-      providerOptions({
+      await providerOptions({
         lineage: [started(COORDINATOR_THREAD_ID)],
         model: "gpt-6-astra",
         settings: {
@@ -314,9 +319,9 @@ describe("the Codex context window settings", () => {
     });
   });
 
-  it("ignores a stored value that no longer validates instead of failing every Codex turn", () => {
+  it("ignores a stored value that no longer validates instead of failing every Codex turn", async () => {
     expect(
-      providerOptions({
+      await providerOptions({
         lineage: [fromPreset(COORDINATOR_THREAD_ID, AKAKIY_PRESET_ID)],
         model: "gpt-6-astra",
         settings: {
@@ -365,7 +370,7 @@ describe("the Codex context window settings", () => {
   ])(
     "rejects $value when it is saved as thread entries",
     async ({ value, message }) => {
-      const { host } = loadCodexPlugin();
+      const { host } = await loadCodexPlugin();
 
       await expect(
         host.harness.setSettings({ contextWindowOverrides: value }),
@@ -389,7 +394,7 @@ describe("the Codex context window settings", () => {
   ])(
     "rejects $value when it is saved as preset entries",
     async ({ value, message }) => {
-      const { host } = loadCodexPlugin();
+      const { host } = await loadCodexPlugin();
 
       await expect(
         host.harness.setSettings({ contextWindowPresets: value }),
@@ -404,8 +409,34 @@ describe("the Codex context window settings", () => {
     { contextWindowPresets: akakiyPresets },
     { contextWindowPresets: "" },
   ])("accepts %j when it is saved", async (settings) => {
-    const { host } = loadCodexPlugin();
+    const { host } = await loadCodexPlugin();
 
     await expect(host.harness.setSettings(settings)).resolves.toBeUndefined();
   });
+});
+
+it("registers the Codex provider without the AI services plugin, and the AI service with it", async () => {
+  const alone = createFakePluginHost(HOST);
+  await startPlugin(codexPlugin, { bb: alone.bb });
+  expect(alone.harness.registrations.providerRegistrations).toMatchObject([
+    {
+      id: "codex",
+      experimental_resolvesNativeRoots: true,
+      internal_DO_NOT_USE_guidedSignIn: true,
+    },
+  ]);
+
+  const registered: string[] = [];
+  await startPlugin(codexPlugin, {
+    bb: createFakePluginHost(HOST).bb,
+    services: [
+      fakeService(AiServices, {
+        register(declaration) {
+          registered.push(declaration.id);
+          return { dispose() {} };
+        },
+      }),
+    ],
+  });
+  expect(registered).toEqual(["codex"]);
 });

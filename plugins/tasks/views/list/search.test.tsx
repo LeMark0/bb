@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
+import { app, renderTasks } from "../../test-app.js";
 import type { Task } from "../../shared/contract.js";
 import { LIST_PREFERENCE_STORAGE_KEY } from "./list-preference.js";
 import {
@@ -17,8 +17,6 @@ window.ResizeObserver ??= class {
   disconnect() {}
 };
 Element.prototype.scrollIntoView ??= () => {};
-
-const app = await loadPluginApp(() => import("../../app"));
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -69,7 +67,7 @@ function renderList(
   calls: Record<string, unknown>[] = [],
   subPath = "all",
 ) {
-  return renderSlot(
+  return renderTasks(
     app.navPanels[0]!,
     { subPath },
     {

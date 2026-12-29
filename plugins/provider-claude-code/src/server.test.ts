@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { PluginProviderOptionsContext } from "@get-bb/plugin-sdk";
-import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+import type { ProviderOptionsContext } from "@get-bb/plugin/server";
+import { createFakePluginHost, startPlugin } from "@get-bb/plugin/testing";
+import { experimental_createHostEntryHarness } from "@get-bb/plugin/testing/host";
 import claudeCodePlugin from "../server.js";
+import hostEntry from "./host.js";
 
-function loadClaudeCodePlugin() {
+async function loadClaudeCodePlugin() {
   const host = createFakePluginHost({ pluginId: "provider-claude-code" });
-  claudeCodePlugin(host.bb);
+  await startPlugin(claudeCodePlugin, { bb: host.bb });
   const declaration = host.harness.registrations.providerRegistrations.find(
     (entry) => entry.id === "claude-code",
   );
@@ -16,8 +18,8 @@ function loadClaudeCodePlugin() {
 }
 
 function providerOptions(
-  declaration: ReturnType<typeof loadClaudeCodePlugin>["declaration"],
-  settings: PluginProviderOptionsContext["settings"],
+  declaration: Awaited<ReturnType<typeof loadClaudeCodePlugin>>["declaration"],
+  settings: ProviderOptionsContext["settings"],
 ) {
   const deriveProviderOptions = declaration.deriveProviderOptions;
   if (deriveProviderOptions === undefined) {
@@ -39,8 +41,8 @@ describe("the Claude Code provider settings", () => {
     "disable1MContext",
     "artifactsEnabled",
     "fullAccessApprovalsEnabled",
-  ])("keeps %s off by default and derives an explicit opt-in", (key) => {
-    const { declaration, host } = loadClaudeCodePlugin();
+  ])("keeps %s off by default and derives an explicit opt-in", async (key) => {
+    const { declaration, host } = await loadClaudeCodePlugin();
 
     expect(host.harness.registrations.settingsDescriptors[key]).toMatchObject({
       type: "boolean",
@@ -50,8 +52,8 @@ describe("the Claude Code provider settings", () => {
     expect(providerOptions(declaration, { [key]: true })[key]).toBe(true);
   });
 
-  it("titles Bash rows with Claude's descriptions by default and derives an explicit opt-out", () => {
-    const { declaration, host } = loadClaudeCodePlugin();
+  it("titles Bash rows with Claude's descriptions by default and derives an explicit opt-out", async () => {
+    const { declaration, host } = await loadClaudeCodePlugin();
 
     expect(
       host.harness.registrations.settingsDescriptors.commandDescriptionsEnabled,
@@ -65,8 +67,8 @@ describe("the Claude Code provider settings", () => {
     ).toBe(false);
   });
 
-  it("keeps the Claude Code sandbox on by default and derives an explicit opt-out", () => {
-    const { declaration, host } = loadClaudeCodePlugin();
+  it("keeps the Claude Code sandbox on by default and derives an explicit opt-out", async () => {
+    const { declaration, host } = await loadClaudeCodePlugin();
 
     expect(
       host.harness.registrations.settingsDescriptors.sandboxEnabled,
@@ -75,5 +77,25 @@ describe("the Claude Code provider settings", () => {
     expect(
       providerOptions(declaration, { sandboxEnabled: false }).sandboxEnabled,
     ).toBe(false);
+  });
+});
+
+describe("the Claude Code host entry", () => {
+  it("answers the native-roots method the daemon calls by name", async () => {
+    const harness = experimental_createHostEntryHarness(hostEntry);
+    try {
+      await expect(
+        harness.experimental_call("resolveNativeRoots", {
+          providerId: "claude-code",
+          cwd: null,
+        }),
+      ).resolves.toMatchObject({
+        skills: expect.arrayContaining([
+          expect.objectContaining({ origin: "user", shape: "skills" }),
+        ]),
+      });
+    } finally {
+      await harness.experimental_dispose();
+    }
   });
 });

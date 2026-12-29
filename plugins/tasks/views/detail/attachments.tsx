@@ -1,4 +1,4 @@
-import { experimental_saveFile } from "@get-bb/plugin-sdk/app";
+import { saveFile } from "@get-bb/plugin/experimental-ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { attachmentDownloadUrl } from "../../shared/attachments.js";
 import type { Attachment } from "../../shared/contract.js";
@@ -222,7 +222,7 @@ function AttachmentRow({
           className={ROW_CONTROL_CLASS}
           onClick={(event) => {
             event.preventDefault();
-            void experimental_saveFile({
+            void saveFile({
               url: attachmentDownloadUrl(attachment.id),
               fileName: attachment.fileName,
             });
@@ -257,6 +257,11 @@ type PendingRemoval = {
   succeeded: boolean;
 };
 
+type PendingRetry = {
+  outcomeBeforeRead: unknown;
+  readEnded: boolean;
+};
+
 function focusIsLost() {
   return (
     document.activeElement === null || document.activeElement === document.body
@@ -267,7 +272,7 @@ export function TaskAttachments({
   leading,
   attachments,
   loadFailed,
-  appliedSettlements,
+  loadOutcome,
   onRetry,
   onUpload,
   onRemove,
@@ -276,8 +281,8 @@ export function TaskAttachments({
   leading: ReactNode;
   attachments: Attachment[] | undefined;
   loadFailed: boolean;
-  appliedSettlements: number;
-  onRetry: () => void;
+  loadOutcome: unknown;
+  onRetry: () => Promise<void>;
   onUpload: (files: File[]) => Promise<string[]>;
   onRemove: (attachment: Attachment) => Promise<void>;
   onError: (message: string) => void;
@@ -296,21 +301,25 @@ export function TaskAttachments({
   const retryButtonRef = useRef<HTMLButtonElement>(null);
   const removeOriginRef = useRef<HTMLElement | null>(null);
   const closingRemovalRef = useRef<string | null>(null);
-  const retryPressedAtRef = useRef<number | null>(null);
+  const retryRef = useRef<PendingRetry | null>(null);
+  const latestLoadRef = useRef({ outcome: loadOutcome, isReading: false });
   const revealIdRef = useRef<string | null>(null);
 
   const rows = attachments ?? [];
 
   const settleRetryFocus = () => {
-    const pressedAt = retryPressedAtRef.current;
-    if (pressedAt === null) return;
+    const pending = retryRef.current;
+    if (pending === null) return;
     const retryButton = retryButtonRef.current;
     if (!focusIsLost() && document.activeElement !== retryButton) {
-      retryPressedAtRef.current = null;
+      retryRef.current = null;
       return;
     }
-    if (appliedSettlements === pressedAt) return;
-    retryPressedAtRef.current = null;
+    const { outcome, isReading } = latestLoadRef.current;
+    if (isReading) pending.outcomeBeforeRead = outcome;
+    const isAnswered = !isReading && outcome !== pending.outcomeBeforeRead;
+    if (!pending.readEnded || !isAnswered) return;
+    retryRef.current = null;
     if (!focusIsLost()) return;
     (retryButton ?? triggerRef.current ?? attachButtonRef.current)?.focus();
   };
@@ -324,13 +333,23 @@ export function TaskAttachments({
   };
 
   useEffect(() => {
+    latestLoadRef.current = {
+      outcome: loadOutcome,
+      isReading: attachments === undefined && !loadFailed,
+    };
     settleRetryFocus();
     revealUploadedRow();
   });
 
-  const retry = () => {
-    retryPressedAtRef.current = appliedSettlements;
-    onRetry();
+  const retry = async () => {
+    const pending: PendingRetry = {
+      outcomeBeforeRead: loadOutcome,
+      readEnded: false,
+    };
+    retryRef.current = pending;
+    await onRetry();
+    pending.readEnded = true;
+    settleRetryFocus();
   };
 
   const requestRemove = (attachment: Attachment, origin: HTMLElement) => {
@@ -480,7 +499,7 @@ export function TaskAttachments({
               ref={retryButtonRef}
               type="button"
               className="rounded-sm font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={retry}
+              onClick={() => void retry()}
             >
               Retry
             </button>

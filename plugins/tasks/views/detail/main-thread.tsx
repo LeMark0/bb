@@ -1,6 +1,13 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { useBbContext, useBbNavigate, useSdk } from "@get-bb/plugin-sdk/app";
+import type { ReactNode } from "react";
+import { Navigate } from "@get-bb/plugin";
+import { useService } from "@get-bb/plugin/app";
+import { useBbContext } from "@get-bb/plugin/ui";
 import type { TaskThread } from "../../shared/contract.js";
+import {
+  useTasksQuery,
+  type TasksClient,
+  type TasksQuery,
+} from "../../shell/data.js";
 import type { LiveThreads } from "./live-threads.js";
 import { THREAD_STATUS_META } from "./meta.js";
 import {
@@ -28,86 +35,48 @@ export interface MainThreadState {
   resolved: ResolvedThread;
 }
 
-interface ThreadProbe {
-  threadId: string;
-  found: {
-    title: string | null;
-    isArchived: boolean;
-    isHidden: boolean;
-  } | null;
-}
+type MainThreadRead = Awaited<ReturnType<TasksClient["mainThread"]>>;
 
-function useResolvedThread(
-  thread: TaskThread | null,
-  live: LiveThreads,
-  settlements: number,
-): ResolvedThread {
-  const sdk = useSdk();
-  const threadId = thread?.threadId ?? null;
-  const liveThread = threadId === null ? undefined : live.byId.get(threadId);
-  const shouldProbe =
-    threadId !== null && live.ready && liveThread === undefined;
-  const [probe, setProbe] = useState<ThreadProbe | null>(null);
-
-  useEffect(() => {
-    if (!shouldProbe || threadId === null) return;
-    let cancelled = false;
-    const lookup = async () => sdk.threads.get({ threadId });
-    lookup().then(
-      (response) => {
-        if (cancelled) return;
-        setProbe({
-          threadId,
-          found:
-            response.deletedAt === null
-              ? {
-                  title: response.title ?? response.titleFallback,
-                  isArchived: response.archivedAt !== null,
-                  isHidden: response.visibility === "hidden",
-                }
-              : null,
-        });
-      },
-      () => {
-        if (!cancelled) setProbe({ threadId, found: null });
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [sdk, shouldProbe, threadId, thread, settlements]);
-
-  if (thread === null) return { kind: "pending" };
-  if (liveThread) {
-    return {
-      kind: "available",
-      title: liveThread.displayTitle,
-      href: liveThread.href,
-      isArchived: liveThread.isArchived,
-      isHidden: liveThread.isHidden,
-    };
-  }
-  if (!shouldProbe || probe?.threadId !== thread.threadId) {
-    return { kind: "pending" };
-  }
-  if (probe.found === null) return { kind: "unavailable" };
-  return {
-    kind: "available",
-    title: probe.found.title ?? thread.title,
-    href: undefined,
-    isArchived: probe.found.isArchived,
-    isHidden: probe.found.isHidden,
-  };
-}
+const selectMain = (result: MainThreadRead) => result.main;
 
 export function useMainThread(
-  threads: readonly TaskThread[] | undefined,
+  taskId: string,
+  threads: TasksQuery<TaskThread[]>,
   live: LiveThreads,
-  settlements: number,
 ): MainThreadState | null {
-  const main = threads?.find((thread) => thread.isMain) ?? null;
-  const resolved = useResolvedThread(main, live, settlements);
-  return main === null ? null : { thread: main, resolved };
+  const mainRead = useTasksQuery(
+    (api) => api.mainThread({ taskId }),
+    selectMain,
+  );
+  const thread = threads.data?.find((entry) => entry.isMain) ?? null;
+  const liveThread = thread ? live.byId.get(thread.threadId) : undefined;
+  if (thread === null) return null;
+  if (liveThread) {
+    const { displayTitle: title, href, isArchived, isHidden } = liveThread;
+    return {
+      thread,
+      resolved: { kind: "available", title, href, isArchived, isHidden },
+    };
+  }
+  if (!live.ready) return { thread, resolved: { kind: "pending" } };
+
+  const main =
+    mainRead.data?.threadId === thread.threadId ? mainRead.data : null;
+  if (main === null && mainRead.error === null) {
+    return { thread, resolved: { kind: "pending" } };
+  }
+  const found = main?.thread;
+  if (!found) return { thread, resolved: { kind: "unavailable" } };
+  return {
+    thread,
+    resolved: {
+      kind: "available",
+      title: found.title ?? thread.title,
+      href: undefined,
+      isArchived: found.isArchived,
+      isHidden: found.isHidden,
+    },
+  };
 }
 
 function StatusDot({ thread }: { thread: TaskThread }) {
@@ -159,7 +128,7 @@ function ThreadLink({
   label: string;
   children: ReactNode;
 }) {
-  const navigate = useBbNavigate();
+  const navigate = useService(Navigate);
   if (href !== undefined) {
     return (
       <a href={href} aria-label={label} className={ROW_LINK_CLASS}>
@@ -369,7 +338,7 @@ function ThreadChooser({
   threads: readonly TaskThread[];
   live: LiveThreads;
 }) {
-  const navigate = useBbNavigate();
+  const navigate = useService(Navigate);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

@@ -20,7 +20,6 @@ import {
 } from "@bb/sdk";
 import type { QueuedMessageWaitingOn } from "@bb/domain";
 import {
-  collectOption,
   confirmDestructiveAction,
   parseReasoningLevel,
   prependErrorContext,
@@ -38,8 +37,10 @@ import {
   PARENT_NOTIFICATIONS_HELP,
   PERMISSION_MODE_HELP,
   PLAN_HELP,
-  buildPromptInputs,
-  uploadClientAttachmentInputs,
+  addPromptAttachmentOptions,
+  preparePromptInputs,
+  promptTextInput,
+  type PromptAttachmentOptions,
 } from "./helpers.js";
 import { SEND_AT_HELP, parseSendAt } from "./send-time.js";
 
@@ -88,7 +89,7 @@ interface ThreadDeleteCommandOptions {
   json?: boolean;
 }
 
-interface ThreadTellCommandOptions {
+interface ThreadTellCommandOptions extends PromptAttachmentOptions {
   json?: boolean;
   messageFile?: string;
   model?: string;
@@ -97,8 +98,6 @@ interface ThreadTellCommandOptions {
   serviceTier?: string;
   mode?: string;
   plan?: boolean;
-  file?: string[];
-  image?: string[];
   sendAt?: string;
   compactFirst?: boolean;
   progress?: boolean;
@@ -139,18 +138,13 @@ interface PostThreadMessageArgs {
   serviceTier?: ServiceTier;
   senderThreadId?: string;
   plan?: boolean;
-  files?: readonly string[];
-  images?: readonly string[];
+  attachments: PromptAttachmentOptions;
   sendAt?: number;
   compactFirst: boolean;
   progress: boolean;
   progressEndsTurn: boolean;
 }
 
-// The server's own answer plus the mode we asked for. `sendAt` used to be
-// echoed back here so the outcome line could name the time; the queued arm of
-// the response now carries it, along with the reason, so the CLI no longer
-// has to reconstruct what happened from the flags it sent.
 type PostThreadMessageResult = ThreadSendResult & {
   mode: ThreadTellDeliveryMode;
 };
@@ -534,7 +528,7 @@ export function registerActionsCommands(
             ...(expectedRequestSequence !== undefined
               ? { expectedRequestSequence }
               : {}),
-            input: buildPromptInputs({ message }),
+            input: [promptTextInput(message)],
             ...(senderThreadId !== undefined ? { senderThreadId } : {}),
           });
           if (outputJson(opts, { threadId, ...result })) {
@@ -547,7 +541,7 @@ export function registerActionsCommands(
       ),
     );
 
-  parent
+  const tell = parent
     .command("tell <id> [message]")
     .aliases(["message", "send"])
     .description("Send a follow-up message to a thread")
@@ -580,70 +574,57 @@ export function registerActionsCommands(
       "--ends-turn",
       "With --progress: the update also stands for the end of the sender's current turn. If that turn completes while the update is still held, its completion does not notify the parent. A failed or interrupted turn, every later turn, and a turn whose update bb sent as an ordinary message still notify",
     )
-    .option("--plan", PLAN_HELP)
-    .option(
-      "--file <path>",
-      "Upload an absolute path or file: URL from this CLI machine or pass an uploaded attachment path (repeatable)",
-      collectOption,
-      [],
-    )
-    .option(
-      "--image <path>",
-      "Upload an absolute path or file: URL from this CLI machine or pass an uploaded attachment path (repeatable)",
-      collectOption,
-      [],
-    )
-    .action(
-      action(
-        async (
-          id: string,
-          inlineMessage: string | undefined,
-          opts: ThreadTellCommandOptions,
-        ) => {
-          const message = await requireTextInput({
-            file: opts.messageFile,
-            fileLabel: "--message-file",
-            inline: inlineMessage,
-            inlineLabel: "<message>",
-          });
-          if (opts.endsTurn === true && opts.progress !== true) {
-            throw new Error("--ends-turn requires --progress");
-          }
-          if (opts.progress === true) assertProgressTellOptions(opts);
-          const senderThreadId = resolveSenderThreadId(id);
-          const response = await postThreadMessage({
-            getUrl,
-            threadId: id,
-            message,
-            mode: resolveThreadMessageMode(opts.mode, senderThreadId),
-            model: opts.model,
-            permissionMode: parsePermissionMode(opts.permissionMode),
-            reasoningLevel: parseReasoningLevel(opts.reasoningLevel),
-            serviceTier: parseServiceTier(opts.serviceTier),
-            senderThreadId,
-            plan: opts.plan,
-            files: opts.file,
-            images: opts.image,
-            ...(opts.sendAt === undefined
-              ? {}
-              : { sendAt: parseSendAt(opts.sendAt) }),
-            compactFirst: opts.compactFirst === true,
-            progress: opts.progress === true,
-            progressEndsTurn: opts.endsTurn === true,
-          });
-          if (outputJson(opts, { threadId: id, ...response })) return;
-          console.log(
-            opts.compactFirst === true &&
-              response.delivery === "queued" &&
-              response.queuedMessage.waitingOn?.kind === "thread-busy"
-              ? `Thread ${id} compacting; the message sends when compaction finishes`
-              : opts.progress === true
-                ? describeThreadProgressOutcome(id, response)
-                : describeThreadTellOutcome(id, response),
-          );
-        },
-      ),
-    );
+    .option("--plan", PLAN_HELP);
+  addPromptAttachmentOptions(tell).action(
+    action(
+      async (
+        id: string,
+        inlineMessage: string | undefined,
+        opts: ThreadTellCommandOptions,
+      ) => {
+        const message = await requireTextInput({
+          file: opts.messageFile,
+          fileLabel: "--message-file",
+          inline: inlineMessage,
+          inlineLabel: "<message>",
+        });
+        if (opts.endsTurn === true && opts.progress !== true) {
+          throw new Error("--ends-turn requires --progress");
+        }
+        if (opts.progress === true) assertProgressTellOptions(opts);
+        const senderThreadId = resolveSenderThreadId(id);
+        const response = await postThreadMessage({
+          getUrl,
+          threadId: id,
+          message,
+          mode: resolveThreadMessageMode(opts.mode, senderThreadId),
+          model: opts.model,
+          permissionMode: parsePermissionMode(opts.permissionMode),
+          reasoningLevel: parseReasoningLevel(opts.reasoningLevel),
+          serviceTier: parseServiceTier(opts.serviceTier),
+          senderThreadId,
+          plan: opts.plan,
+          attachments: opts,
+          ...(opts.sendAt === undefined
+            ? {}
+            : { sendAt: parseSendAt(opts.sendAt) }),
+          compactFirst: opts.compactFirst === true,
+          progress: opts.progress === true,
+          progressEndsTurn: opts.endsTurn === true,
+        });
+        if (outputJson(opts, { threadId: id, ...response })) return;
+        console.log(
+          opts.compactFirst === true &&
+            response.delivery === "queued" &&
+            response.queuedMessage.waitingOn?.kind === "thread-busy"
+            ? `Thread ${id} compacting; the message sends when compaction finishes`
+            : opts.progress === true
+              ? describeThreadProgressOutcome(id, response)
+              : describeThreadTellOutcome(id, response),
+        );
+      },
+    ),
+  );
 
   parent
     .command("retry [id]")
@@ -756,16 +737,12 @@ async function postThreadMessage(
   args: PostThreadMessageArgs,
 ): Promise<PostThreadMessageResult> {
   const sdk = createCliBbSdk(args.getUrl());
-  const input = await uploadClientAttachmentInputs({
-    input: buildPromptInputs({
-      message: args.message,
-      plan: args.plan,
-      files: args.files,
-      images: args.images,
-    }),
-    resolveProjectId: async () =>
-      (await sdk.threads.get({ threadId: args.threadId })).projectId,
+  const input = await preparePromptInputs({
     sdk,
+    target: { threadId: args.threadId },
+    message: args.message,
+    plan: args.plan,
+    attachments: args.attachments,
   });
   let response: ThreadSendResult;
   try {
@@ -860,9 +837,6 @@ function describeThreadTellOutcome(
   response: PostThreadMessageResult,
 ): string {
   if (response.delivery === "queued") {
-    // The server says WHY it is waiting, so the CLI does not have to guess
-    // from the flags it happened to send. `bb thread queue list` shows the
-    // same reason for the row afterwards.
     return `Thread ${threadId} message queued (${describeQueueWait(response.queuedMessage)}); it dispatches when that clears`;
   }
   if (response.mode === "steer") return `Thread ${threadId} steered`;
@@ -872,11 +846,6 @@ function describeThreadTellOutcome(
   return `Thread ${threadId} updated`;
 }
 
-/**
- * What the retry did. A retry is a dispatch like any other, so it either went
- * or is waiting — and when it is waiting the server says why, exactly as `tell`
- * reports a queued send.
- */
 function describeThreadRetryOutcome(
   threadId: string,
   response: ThreadRetryResult,
@@ -887,7 +856,6 @@ function describeThreadRetryOutcome(
     : `Thread ${threadId} retrying ${turn}`;
 }
 
-/** One short phrase for a queued row's wait, shared by `tell` and `queue`. */
 export function describeQueueWait(row: {
   sendAt: number | null;
   waitingOn: QueuedMessageWaitingOn | null;

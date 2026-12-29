@@ -1,14 +1,14 @@
 import { useMemo } from "react";
-import type { PluginSidebarThread } from "@get-bb/plugin-sdk";
-import { experimental_useSidebarThreads } from "@get-bb/plugin-sdk/app";
+import { useSidebarThreads } from "@get-bb/plugin/experimental-ui";
+import type { SidebarThread } from "@get-bb/plugin/ui";
 
 export interface LiveThreads {
   ready: boolean;
-  byId: ReadonlyMap<string, PluginSidebarThread>;
+  byId: ReadonlyMap<string, SidebarThread>;
 }
 
 export function useLiveThreads(): LiveThreads {
-  const { status, threads } = experimental_useSidebarThreads();
+  const { status, threads } = useSidebarThreads();
   const byId = useMemo(
     () => new Map(threads.map((thread) => [thread.id, thread])),
     [threads],
