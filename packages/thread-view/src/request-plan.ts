@@ -2,12 +2,13 @@ import type { TimelineRequestPlan } from "@bb/server-contract";
 import type {
   EventProjection,
   EventProjectionMessage,
+  EventProjectionTurn,
   EventProjectionUserMessage,
 } from "./event-projection-types.js";
 
 type PlanStepsMessage = Extract<EventProjectionMessage, { kind: "plan-steps" }>;
 
-function isInitiatingRequest(
+export function isInitiatingRequest(
   message: EventProjectionMessage,
 ): message is EventProjectionUserMessage {
   return (
@@ -60,6 +61,31 @@ function threadStartRequestsByTurn(
   return requests;
 }
 
+export interface TurnRequestPlan {
+  request: EventProjectionUserMessage | undefined;
+  plan: TimelineRequestPlan;
+}
+
+export function planOfTurn(
+  turn: Pick<EventProjectionTurn, "sourceSeqEnd" | "status">,
+  messages: readonly EventProjectionMessage[],
+): TurnRequestPlan | null {
+  const plan = latestRootPlan(messages);
+  if (plan === null) return null;
+  return {
+    request: findLastRequest(messages),
+    plan: {
+      revisionSeq:
+        turn.status === "pending"
+          ? plan.sourceSeqEnd
+          : Math.max(plan.sourceSeqEnd, turn.sourceSeqEnd),
+      steps: plan.steps,
+      explanation: plan.explanation,
+      turnStatus: turn.status,
+    },
+  };
+}
+
 export function collectRequestPlans(
   projection: EventProjection,
 ): ReadonlyMap<EventProjectionMessage, TimelineRequestPlan> {
@@ -67,21 +93,11 @@ export function collectRequestPlans(
   const threadStartRequests = threadStartRequestsByTurn(projection);
   for (const entry of projection.entries) {
     if (entry.kind !== "turn") continue;
-    const messages = entry.turn.messages ?? [];
+    const turnPlan = planOfTurn(entry.turn, entry.turn.messages ?? []);
+    if (turnPlan === null) continue;
     const request =
-      findLastRequest(messages) ?? threadStartRequests.get(entry.turn.turnId);
-    if (request === undefined) continue;
-    const plan = latestRootPlan(messages);
-    if (plan === null) continue;
-    plans.set(request, {
-      revisionSeq:
-        entry.turn.status === "pending"
-          ? plan.sourceSeqEnd
-          : Math.max(plan.sourceSeqEnd, entry.turn.sourceSeqEnd),
-      steps: plan.steps,
-      explanation: plan.explanation,
-      turnStatus: entry.turn.status,
-    });
+      turnPlan.request ?? threadStartRequests.get(entry.turn.turnId);
+    if (request !== undefined) plans.set(request, turnPlan.plan);
   }
   return plans;
 }

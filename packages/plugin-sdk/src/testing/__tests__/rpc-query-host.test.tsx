@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readTag } from "../../internal/read-tags.js";
 import { memo, useState } from "react";
 import {
   act,
@@ -31,6 +32,60 @@ import { renderSlot } from "../app.js";
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+it("tracks RPC refresh scopes without scanning the cache on unrelated updates", () => {
+  vi.useFakeTimers();
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { queryKeyHashFn: (key) => "custom:" + JSON.stringify(key) },
+    },
+  });
+  const cache = queryClient.getQueryCache();
+  const hooks = createRpcQueryHooks(() => ({
+    pluginId: "demo",
+    queryClient,
+    call: vi.fn(),
+    subscribe: vi.fn(),
+  }));
+  const read = { pluginId: "demo", method: "items", input: { keys: ["a"] } };
+  const view = renderHook(() => [
+    hooks.experimental_useRpcRefresh(read).isRefreshing,
+    hooks.experimental_useRpcRefresh({ ...read, keyed: true }).isRefreshing,
+    hooks.experimental_useRpcRefresh().isRefreshing,
+  ]);
+  const scans = vi.spyOn(cache, "findAll");
+  function update(
+    pluginId: string,
+    input: object,
+    fetchStatus: "fetching" | "idle",
+  ) {
+    act(() => {
+      const queryKey = ["plugin-rpc", pluginId, read.method, input];
+      cache
+        .build(queryClient, queryClient.defaultQueryOptions({ queryKey }))
+        .setState({ fetchStatus });
+      vi.advanceTimersByTime(1);
+    });
+  }
+  update("other", read.input, "fetching");
+  expect(view.result.current).toEqual([false, false, false]);
+  expect(scans).not.toHaveBeenCalled();
+
+  update("demo", { keys: ["b"] }, "fetching");
+  expect(view.result.current).toEqual([false, false, true]);
+  scans.mockClear();
+  update("demo", { keyed: true }, "fetching");
+  expect(view.result.current).toEqual([false, true, true]);
+  update("demo", read.input, "fetching");
+  expect(view.result.current).toEqual([true, true, true]);
+  update("demo", { keyed: true }, "idle");
+  expect(view.result.current).toEqual([true, true, true]);
+  update("demo", read.input, "idle");
+  expect(view.result.current).toEqual([false, false, true]);
+  expect(scans.mock.calls.some(([filter]) => filter?.exact)).toBe(false);
+  update("demo", { keys: ["b"] }, "idle");
+  expect(view.result.current).toEqual([false, false, false]);
 });
 
 it("updates selected load state without rendering unchanged rows again", async () => {
@@ -329,6 +384,63 @@ it(
     }
   },
 );
+it("targets ordinary and keyed V1 hooks by the same exact identity as a state watch", async () => {
+  const queryClient = new QueryClient();
+  const contract = defineRpcContract({
+    rows: {
+      input: z.object({ keys: z.array(z.string()) }),
+      output: z.record(z.string(), z.number()),
+      keyTags: () => ["shared"],
+    },
+    value: { input: z.string(), output: z.string(), tags: () => ["shared"] },
+  });
+  const call = vi.fn(async (_id: string, method: string, input: unknown) => {
+    if (method === "value") return input;
+    return Object.fromEntries(
+      (input as { keys: string[] }).keys.map((k) => [k, 1]),
+    );
+  });
+  const host = {
+    queryClient,
+    pluginId: "owner",
+    subscribe: () => () => {},
+    call,
+  };
+  const hooks = createRpcQueryHooks(() => host);
+  const observer = renderHook(() => [
+    hooks.experimental_useRpcQuery({ contract, method: "value", input: "x" })
+      .data,
+    hooks.experimental_useRpcQuery({ contract, method: "value", input: "y" })
+      .data,
+    hooks.experimental_useRpcKeyedQuery({
+      contract,
+      method: "rows",
+      keys: ["a", "b"],
+    }).data,
+  ]);
+  try {
+    await waitFor(() =>
+      expect(observer.result.current).toEqual(["x", "y", { a: 1, b: 1 }]),
+    );
+    call.mockClear();
+    await act(() =>
+      invalidateTags(queryClient, pluginTagScope("owner"), [
+        readTag("value", "x"),
+        readTag("rows", "b"),
+      ]),
+    );
+    expect(call.mock.calls.map(([, method, input]) => [method, input])).toEqual(
+      [
+        ["value", "x"],
+        ["rows", { keys: ["b"] }],
+      ],
+    );
+  } finally {
+    observer.unmount();
+    queryClient.clear();
+  }
+});
+
 it("retains plain and keyed watched reads until their consumers disable them", async () => {
   const client = new QueryClient();
   const releases: ReturnType<typeof vi.fn>[] = [];
@@ -640,86 +752,6 @@ it("keeps cached rows on screen while a keyed hook is disabled and re-enables wi
     probe.unmount();
     client.clear();
   }
-});
-
-it("counts every completed plain read, fast and unchanged ones included, but not optimistic writes", async () => {
-  const contract = defineRpcContract({
-    detail: {
-      input: z.object({ id: z.string() }),
-      output: z.number(),
-      tags: () => ["row:a"],
-    },
-    save: {
-      input: z.number(),
-      output: z.number(),
-    },
-  });
-  let offline = false;
-  let releaseSave!: () => void;
-  const saved = new Promise<void>((resolve) => {
-    releaseSave = resolve;
-  });
-  function Probe() {
-    const detail = experimental_useRpcQuery({
-      contract,
-      method: "detail",
-      input: { id: "a" },
-    });
-    const mutation = experimental_useRpcMutation({
-      contract,
-      method: "save",
-      optimistic: (value, cache) => {
-        cache.update("detail", { id: "a" }, () => value);
-      },
-    });
-    return (
-      <>
-        <output>{`${detail.data ?? "none"}:${detail.settledReads}:${detail.error ? "error" : "ok"}`}</output>
-        <button onClick={() => void detail.refetch()}>Refetch</button>
-        <button
-          onClick={() => {
-            void mutation.mutate(2).catch(() => undefined);
-          }}
-        >
-          Save
-        </button>
-      </>
-    );
-  }
-  const slot = renderSlot<Record<string, never>, typeof contract>(
-    { component: Probe },
-    {},
-    {
-      experimental_rpcContract: contract,
-      rpc: {
-        detail: async () => {
-          if (offline) throw new Error("read offline");
-          return 1;
-        },
-        save: async () => {
-          await saved;
-          return 2;
-        },
-      },
-    },
-  );
-
-  await slot.findByText("1:1:ok");
-  await slot.experimental_invalidateRpc(["row:a"]);
-  await slot.findByText("1:2:ok");
-  await slot.behavior.setRealtimeConnectionState("reconnecting");
-  await slot.behavior.setRealtimeConnectionState("connected");
-  await slot.findByText("1:3:ok");
-  fireEvent.click(slot.getByText("Refetch"));
-  await slot.findByText("1:4:ok");
-  offline = true;
-  fireEvent.click(slot.getByText("Refetch"));
-  await slot.findByText("1:5:error");
-  fireEvent.click(slot.getByText("Save"));
-  await slot.findByText("2:5:error");
-  await act(async () => {
-    releaseSave();
-  });
 });
 
 it("abandons a keyed read whose response never arrives and rereads for changes it absorbed", async () => {

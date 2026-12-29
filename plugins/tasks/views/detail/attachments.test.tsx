@@ -48,8 +48,8 @@ function baseProps(
     leading: null,
     attachments: [],
     loadFailed: false,
-    appliedSettlements: 0,
-    onRetry: vi.fn(),
+    loadOutcome: undefined,
+    onRetry: vi.fn().mockResolvedValue(undefined),
     onUpload: vi.fn().mockResolvedValue([]),
     onRemove: vi.fn().mockResolvedValue(undefined),
     onError: vi.fn(),
@@ -159,8 +159,8 @@ describe("TaskAttachments load failure", () => {
     const props = baseProps({
       attachments: undefined,
       loadFailed: true,
-      appliedSettlements: 1,
-      onRetry: vi.fn<() => void>(),
+      loadOutcome: "first failure",
+      onRetry: vi.fn(() => reload.promise),
     });
     const screen = render(<TaskAttachments {...props} />);
     const retry = screen.getByRole("button", { name: "Retry" });
@@ -197,7 +197,7 @@ describe("TaskAttachments load failure", () => {
             {...props}
             attachments={returned}
             loadFailed={false}
-            appliedSettlements={2}
+            loadOutcome="loaded"
           />,
         );
         reload.resolve();
@@ -212,11 +212,38 @@ describe("TaskAttachments load failure", () => {
     },
   );
 
+  it("should wait for the repeated read when the first one fails while the Retry is pending", async () => {
+    const { screen, props, reload } = renderFailedLoad();
+    const show = (load: Partial<typeof props>) =>
+      screen.rerender(<TaskAttachments {...props} {...load} />);
+
+    show({ loadFailed: false });
+    show({ loadOutcome: "second failure" });
+    expect(document.activeElement).toBe(document.body);
+
+    show({ loadFailed: false, loadOutcome: "second failure" });
+    await act(async () => {
+      reload.resolve();
+      await reload.promise;
+    });
+    show({ loadOutcome: "second failure" });
+    expect(document.activeElement).toBe(document.body);
+
+    show({
+      attachments: [attachment()],
+      loadFailed: false,
+      loadOutcome: "loaded",
+    });
+    expect(document.activeElement).toBe(trigger(screen));
+  });
+
   it("should keep focus on Retry when it fails again and leave focus alone on a later background load", async () => {
     const { screen, props, reload, retry } = renderFailedLoad();
 
     await act(async () => {
-      screen.rerender(<TaskAttachments {...props} appliedSettlements={2} />);
+      screen.rerender(
+        <TaskAttachments {...props} loadOutcome="second failure" />,
+      );
       reload.resolve();
       await reload.promise;
     });
@@ -228,7 +255,7 @@ describe("TaskAttachments load failure", () => {
           {...props}
           attachments={[attachment()]}
           loadFailed={false}
-          appliedSettlements={3}
+          loadOutcome="loaded"
         />,
       );
     });

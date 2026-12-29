@@ -1,14 +1,16 @@
 import {
+  insertPromptHistoryEntry,
+  rememberedSequences,
+} from "../helpers/prompt-history.js";
+import { listenToThreadWrites } from "../../src/services/plugins/plugin-thread-writes.js";
+import {
   claimQueuedThreadMessageGroup,
   createQueuedThreadMessage,
   createPendingInteraction,
-  createPromptHistoryEntry,
   getThread,
   listActiveBackgroundTaskCountsByThreadIds,
   listOpenBackgroundTaskItemRowsForThread,
   listQueuedThreadMessages,
-  listStoredProjectPromptHistoryRows,
-  listStoredThreadPromptHistoryRows,
   updateThread,
 } from "@bb/db";
 import {
@@ -271,7 +273,7 @@ function seedEditableThread(
         }
       : {}),
   });
-  createPromptHistoryEntry(harness.db, {
+  insertPromptHistoryEntry(harness.db, {
     input: [{ type: "text", text: "First message", mentions: [] }],
     projectId: project.id,
     requestSequence: 2,
@@ -288,7 +290,7 @@ function seedEditableThread(
       turnId: "turn-last",
       providerCheckpointId: "checkpoint-last",
     });
-    createPromptHistoryEntry(harness.db, {
+    insertPromptHistoryEntry(harness.db, {
       input: [{ type: "text", text: "Original last message", mentions: [] }],
       projectId: project.id,
       requestSequence: 7,
@@ -771,6 +773,13 @@ describe("editThreadMessage", () => {
           providerId,
         });
         const operationId = `edit-op-first-turn-${providerId}`;
+        const writes: unknown[] = [];
+        for (const event of ["messageSent", "rewound"])
+          listenToThreadWrites(harness.db, {
+            event,
+            listener: (payload) => void writes.push([event, payload]),
+            onError: (error) => writes.push(error),
+          });
 
         await expect(
           editThreadMessage(harness.deps, {
@@ -815,18 +824,27 @@ describe("editThreadMessage", () => {
             (event) => event.sequence,
           ),
         ).toEqual([7, 8]);
-        expect(
-          listStoredProjectPromptHistoryRows(harness.db, {
-            projectId: thread.projectId,
-            limit: 10,
-          }).map((entry) => entry.requestSequence),
-        ).toEqual([8]);
-        expect(
-          listStoredThreadPromptHistoryRows(harness.db, {
-            threadId: thread.id,
-            limit: 10,
-          }),
-        ).toEqual([]);
+        expect(writes).toEqual([
+          ["rewound", { threadId: thread.id, from: 2, to: 6 }],
+          [
+            "messageSent",
+            {
+              threadId: thread.id,
+              projectId: thread.projectId,
+              parentThreadId: null,
+              sequence: 8,
+              opening: true,
+              initiator: "user",
+              input: [
+                anchor,
+                expect.objectContaining({ text: "Replacement first message" }),
+              ],
+              hostId: environment.hostId,
+            },
+          ],
+        ]);
+        expect(rememberedSequences(harness.db, "project")).toEqual([8]);
+        expect(rememberedSequences(harness.db, "thread")).toEqual([]);
       });
     },
   );
@@ -930,18 +948,8 @@ describe("editThreadMessage", () => {
       expect(
         listQueuedThreadCommands(harness, "thread.start", thread.id),
       ).toHaveLength(0);
-      expect(
-        listStoredProjectPromptHistoryRows(harness.db, {
-          projectId: thread.projectId,
-          limit: 10,
-        }).map((entry) => entry.requestSequence),
-      ).toEqual([2]);
-      expect(
-        listStoredThreadPromptHistoryRows(harness.db, {
-          threadId: thread.id,
-          limit: 10,
-        }).map((entry) => entry.requestSequence),
-      ).toEqual([13]);
+      expect(rememberedSequences(harness.db, "project")).toEqual([2]);
+      expect(rememberedSequences(harness.db, "thread")).toEqual([13]);
     });
   });
 
@@ -1139,7 +1147,7 @@ describe("editThreadMessage", () => {
         threadId: thread.id,
         turnId: "turn-last",
       });
-      createPromptHistoryEntry(harness.db, {
+      insertPromptHistoryEntry(harness.db, {
         input: [{ type: "text", text: "Original last message", mentions: [] }],
         projectId: thread.projectId,
         requestSequence: 8,

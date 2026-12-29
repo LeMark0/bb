@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { useEffect } from "react";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
-import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Attachment } from "../../shared/contract.js";
 import { useTasksQuery } from "../../shell/data.js";
+import { renderTasks } from "../../test-app.js";
 import { TaskAttachments } from "./attachments.js";
 
 afterEach(() => {
@@ -12,7 +12,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const TASK_ID = "01JTASK00000000000000000AA";
+const TASK_ID = "01HZZZZZZZZZZZZZZZZZZZZZT1";
 
 function attachment(id: string, fileName: string): Attachment {
   return {
@@ -27,8 +27,8 @@ function attachment(id: string, fileName: string): Attachment {
   };
 }
 
-const existing = attachment("01JFILE00000000000000000A1", "existing.md");
-const uploaded = attachment("01JFILE00000000000000000N1", "uploaded.md");
+const existing = attachment("01HZZZZZZZZZZZZZZZZZZZZZA1", "existing.md");
+const uploaded = attachment("01HZZZZZZZZZZZZZZZZZZZZZA2", "uploaded.md");
 
 type Listing = { attachments: Attachment[] };
 
@@ -52,8 +52,7 @@ function renderWithQuery() {
 
   function Owner() {
     const query = useTasksQuery(
-      "listAttachments",
-      { taskId: TASK_ID },
+      (api) => api.listAttachments({ taskId: TASK_ID }),
       selectAttachments,
     );
     useEffect(() => {
@@ -63,11 +62,9 @@ function renderWithQuery() {
       <TaskAttachments
         leading={null}
         attachments={query.data}
-        loadFailed={!query.isLoading && query.error !== null}
-        appliedSettlements={query.appliedSettlements}
-        onRetry={() => {
-          void query.refresh();
-        }}
+        loadFailed={!query.isRefreshing && query.error !== null}
+        loadOutcome={query.publishedOutcome}
+        onRetry={query.refresh}
         onUpload={async () => {
           await query.refresh();
           return [uploaded.id];
@@ -78,7 +75,7 @@ function renderWithQuery() {
     );
   }
 
-  const slot = renderSlot(
+  const slot = renderTasks(
     {
       component: () => <Owner />,
     },
@@ -172,6 +169,7 @@ function renderWithQuery() {
 
   return {
     slot,
+    refresh: () => refresh.current(),
     requests,
     latest,
     succeed,
@@ -224,7 +222,7 @@ describe("TaskAttachments Retry with the attachments query", () => {
       expect(query.requests).toHaveLength(2);
 
       await query.supersede(supersession);
-      if (supersession === "reconnect") {
+      if (supersession !== "none") {
         await query.answerRestartedRead([existing]);
       }
       if (outcome === "failure") await query.fail(query.latest());
@@ -261,6 +259,25 @@ describe("TaskAttachments Retry with the attachments query", () => {
       await query.slot.findByRole("button", { name: "Attachments (1)" }),
     ).not.toBe(document.activeElement);
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it("should withdraw the failure while the Retry reads and end each refresh with its read", async () => {
+    const query = renderWithQuery();
+    fireEvent.click(await query.failInitialLoad());
+    await waitFor(() =>
+      expect(query.slot.queryByText("Couldn't load attachments")).toBeNull(),
+    );
+    await query.succeed(query.latest(), [existing]);
+    await query.slot.findByRole("button", { name: "Attachments (1)" });
+
+    const ended = vi.fn();
+    act(() => {
+      void query.refresh().then(ended);
+    });
+    await waitFor(() => expect(query.requests).toHaveLength(3));
+    expect(ended).not.toHaveBeenCalled();
+    await query.succeed(query.latest(), [existing]);
+    expect(ended).toHaveBeenCalledTimes(1);
   });
 
   it("should respect a deliberate focus move while the Retry is pending", async () => {
@@ -314,7 +331,7 @@ describe("TaskAttachments upload reveal with the attachments query", () => {
       const attach = await uploadInto(query);
 
       await query.supersede(supersession);
-      if (supersession === "reconnect") {
+      if (supersession !== "none") {
         await query.answerRestartedRead([existing]);
         expect(scrollIntoView).not.toHaveBeenCalled();
       }

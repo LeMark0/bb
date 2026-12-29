@@ -2,6 +2,7 @@ import {
   paginateTimelineContents,
   timelineRowsJsonBytes,
 } from "./timeline-content-pagination.js";
+import { timelineRowChangeSequence } from "./timeline-row-view.js";
 import type { TimelineContentCursor } from "./timeline-snapshot.js";
 import {
   timelineRowChildren,
@@ -32,7 +33,7 @@ interface TimelineLogicalSegment {
   sequenceStart: number;
 }
 
-interface PaginatedTimelineRowsResult {
+export interface PaginatedTimelineRowsResult {
   contentCursor?: TimelineContentCursor;
   olderCursor: TimelinePaginationCursor | null;
   olderRowsSourceSeqEnd: number | null;
@@ -99,14 +100,6 @@ function buildTimelineLogicalSegments(
   if (populated[0] !== undefined)
     populated[0].sequenceStart = ownedSequenceStart;
   return populated;
-}
-
-function timelineRowChangeSequence(row: TimelineRow): number {
-  return row.kind === "conversation" &&
-    row.role === "user" &&
-    row.requestPlan !== undefined
-    ? Math.max(row.sourceSeqEnd, row.requestPlan.revisionSeq)
-    : row.sourceSeqEnd;
 }
 
 function firstLeafSourceSeqStart(rows: readonly TimelineRow[]): number | null {

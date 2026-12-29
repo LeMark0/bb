@@ -1,10 +1,9 @@
 import {
   deliverHeldProgressQueuedThreadMessagesInTransaction,
-  listStoredProjectPromptHistoryRows,
-  listStoredThreadPromptHistoryRows,
   getThread,
   listHeldProgressQueuedThreadMessages,
   listQueuedThreadMessages,
+  promptHistoryEntries,
   updateQueuedThreadMessage,
   getOwnerUserId,
 } from "@bb/db";
@@ -182,6 +181,7 @@ function sendProgress(
   endsTurn = false,
 ) {
   return send(harness, parentId, {
+    mode: "steer-if-supported",
     input: textInput(text),
     progress: true,
     senderThreadId,
@@ -272,10 +272,7 @@ describe("held progress updates", () => {
 
   it("stay readable from their sender beside a person's own message, which stays editable", async () => {
     await withTestHarness(async (harness) => {
-      const { parent, project, seedChild } = seedFamily(
-        harness,
-        "host-progress-user",
-      );
+      const { parent, seedChild } = seedFamily(harness, "host-progress-user");
       const turnsBefore = allTurnRequests(harness, parent.id).length;
       const child = seedChild("Worker", "turn-user-1");
 
@@ -324,16 +321,9 @@ describe("held progress updates", () => {
           isGrouped: false,
         },
       ]);
-      const history = JSON.stringify([
-        ...listStoredThreadPromptHistoryRows(harness.db, {
-          threadId: parent.id,
-          limit: 10,
-        }),
-        ...listStoredProjectPromptHistoryRows(harness.db, {
-          projectId: project.id,
-          limit: 10,
-        }),
-      ]);
+      const history = JSON.stringify(
+        harness.db.select().from(promptHistoryEntries).all(),
+      );
       expect(history).toContain("What next?");
       expect(history).not.toContain("Tests are green");
       expect(listQueuedThreadMessages(harness.db, parent.id)).toEqual([]);

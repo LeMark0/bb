@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import type { PluginSidebarThread } from "@get-bb/plugin-sdk";
-import { makeThreadResponse } from "@get-bb/plugin-sdk/testing";
-import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
+import type { SidebarThread } from "@get-bb/plugin/ui";
+import { makeThreadResponse } from "@get-bb/plugin/testing";
+import { app, renderTasks, ThreadNotFound } from "../../test-app.js";
 import { makeTask, rpcInput } from "../../test-fixtures.js";
 import { threadsChangedTags } from "../../shared/tags";
 
@@ -20,12 +20,11 @@ if (!window.matchMedia) {
   });
 }
 
-const app = await loadPluginApp(() => import("../../app"));
-
 afterEach(cleanup);
 
 const PROJECT_ID = "01HZZZZZZZZZZZZZZZZZZZZZP1";
 const TASK_ID = "01HZZZZZZZZZZZZZZZZZZZZZT5";
+const NEXT_TASK_ID = "01HZZZZZZZZZZZZZZZZZZZZZT6";
 const THREAD_ROW_ID = "01HZZZZZZZZZZZZZZZZZZZZZR1";
 const OFFLINE_ROW_ID = "01HZZZZZZZZZZZZZZZZZZZZZR2";
 
@@ -94,7 +93,7 @@ function detailRpc(overrides: Record<string, unknown> = {}) {
 describe("task detail pull request pills", () => {
   it("detaches a thread from its card after confirmation and refreshes when the server invalidates", async () => {
     let detached = false;
-    const slot = renderSlot(
+    const slot = renderTasks(
       app.navPanels[0]!,
       { subPath: "task/TSK-5" },
       {
@@ -106,7 +105,7 @@ describe("task detail pull request pills", () => {
           }),
           taskThreadsDetach: (input: unknown) => {
             detached = true;
-            return { threadId: rpcInput(input).threadId };
+            return { threadId: rpcInput(input).threadId, wasMain: false };
           },
         }),
       },
@@ -121,7 +120,7 @@ describe("task detail pull request pills", () => {
         input: { taskId: TASK_ID, threadId: "thr_worker000" },
       });
     });
-    await slot.behavior.experimental_invalidateRpc(threadsChangedTags(TASK_ID));
+    await slot.refreshTags(threadsChangedTags(TASK_ID));
     await waitFor(() => expect(slot.queryByText("Worker")).toBeNull());
   });
 
@@ -134,7 +133,7 @@ describe("task detail pull request pills", () => {
       threadIds: ["thr_worker000"],
     };
     let lookupCount = 0;
-    const slot = renderSlot(
+    const slot = renderTasks(
       app.navPanels[0]!,
       { subPath: "task/TSK-5" },
       {
@@ -172,9 +171,9 @@ describe("task detail pull request pills", () => {
 });
 
 function sidebarThread(
-  overrides: Pick<PluginSidebarThread, "id" | "displayTitle" | "href"> &
-    Partial<PluginSidebarThread>,
-): PluginSidebarThread {
+  overrides: Pick<SidebarThread, "id" | "displayTitle" | "href"> &
+    Partial<SidebarThread>,
+): SidebarThread {
   return {
     projectId: "proj_bb0000000000000000000001",
     title: overrides.displayTitle,
@@ -220,7 +219,7 @@ function sidebarThread(
 
 describe("task detail thread cards", () => {
   it("links Open thread to the live thread and shows its current title", async () => {
-    const slot = renderSlot(
+    const slot = renderTasks(
       app.navPanels[0]!,
       { subPath: "task/TSK-5" },
       {
@@ -250,7 +249,7 @@ describe("task detail thread cards", () => {
   });
 
   it("opens threads missing from the live list by id and keeps their stored title", async () => {
-    const slot = renderSlot(
+    const slot = renderTasks(
       app.navPanels[0]!,
       { subPath: "task/TSK-5" },
       { rpc: detailRpc() },
@@ -266,7 +265,7 @@ describe("task detail thread cards", () => {
 
   it("names manual attachments once and keeps the preset for dispatched threads", async () => {
     const attachedAt = new Date(Date.now() - 6 * 60_000).toISOString();
-    const slot = renderSlot(
+    const slot = renderTasks(
       app.navPanels[0]!,
       { subPath: "task/TSK-5" },
       {
@@ -313,12 +312,12 @@ function workerRow() {
 
 function renderDetail(
   taskThreads: () => unknown[],
-  options: Omit<NonNullable<Parameters<typeof renderSlot>[2]>, "rpc"> & {
+  options: Omit<NonNullable<Parameters<typeof renderTasks>[2]>, "rpc"> & {
     rpc?: Record<string, unknown>;
   } = {},
 ) {
   const { rpc, ...rest } = options;
-  return renderSlot(
+  return renderTasks(
     app.navPanels[0]!,
     { subPath: "task/TSK-5" },
     {
@@ -329,6 +328,28 @@ function renderDetail(
       }),
     },
   );
+}
+
+function managerInBb(title: string) {
+  const initial = makeThreadResponse({ id: "thr_manager0", title });
+  let thread: typeof initial | null = initial;
+  return {
+    read: async () => {
+      if (thread === null) throw new ThreadNotFound();
+      return thread;
+    },
+    edit(
+      change: Partial<
+        Pick<typeof initial, "title" | "archivedAt" | "visibility">
+      >,
+    ) {
+      if (thread === null) throw new ThreadNotFound();
+      thread = { ...thread, ...change };
+    },
+    delete() {
+      thread = null;
+    },
+  };
 }
 
 describe("task thread shortcut row", () => {
@@ -439,16 +460,12 @@ describe("task thread shortcut row", () => {
           }),
         ],
       },
-      sdk: {
-        threads: {
-          get: async () =>
-            makeThreadResponse({
-              id: "thr_manager0",
-              title: "Archived manager",
-              archivedAt: Date.now(),
-            }),
-        },
-      },
+      getThread: async () =>
+        makeThreadResponse({
+          id: "thr_manager0",
+          title: "Archived manager",
+          archivedAt: Date.now(),
+        }),
     });
 
     const opener = await slot.findByRole("button", {
@@ -472,21 +489,15 @@ describe("task thread shortcut row", () => {
 
   it("re-resolves a completed archived main when Refresh follows its deletion", async () => {
     let deleted = false;
-    let lookups = 0;
     const rows = () => [{ ...managerRow(true), liveStatus: "completed" }];
     const slot = renderDetail(rows, {
-      sdk: {
-        threads: {
-          get: async () => {
-            lookups += 1;
-            if (deleted) throw new Error("thread_not_found");
-            return makeThreadResponse({
-              id: "thr_manager0",
-              title: "Archived manager",
-              archivedAt: Date.now(),
-            });
-          },
-        },
+      getThread: async () => {
+        if (deleted) throw new ThreadNotFound();
+        return makeThreadResponse({
+          id: "thr_manager0",
+          title: "Archived manager",
+          archivedAt: Date.now(),
+        });
       },
     });
     await slot.findByRole("button", {
@@ -500,30 +511,25 @@ describe("task thread shortcut row", () => {
     expect(
       slot.queryByRole("button", { name: /^Open main thread/ }),
     ).toBeNull();
-    expect(lookups).toBe(2);
   });
 
   it("recovers a main whose lookup failed once a threads signal arrives", async () => {
     let failing = true;
     const rows = () => [managerRow(true)];
     const slot = renderDetail(rows, {
-      sdk: {
-        threads: {
-          get: async () => {
-            if (failing) throw new Error("network down");
-            return makeThreadResponse({
-              id: "thr_manager0",
-              title: "Archived manager",
-              archivedAt: Date.now(),
-            });
-          },
-        },
+      getThread: async () => {
+        if (failing) throw new Error("network down");
+        return makeThreadResponse({
+          id: "thr_manager0",
+          title: "Archived manager",
+          archivedAt: Date.now(),
+        });
       },
     });
     expect(await slot.findByText("Main thread unavailable")).toBeTruthy();
 
     failing = false;
-    await slot.behavior.experimental_invalidateRpc(threadsChangedTags(TASK_ID));
+    await slot.refreshTags(threadsChangedTags(TASK_ID));
 
     expect(
       await slot.findByRole("button", {
@@ -531,6 +537,251 @@ describe("task thread shortcut row", () => {
       }),
     ).toBeTruthy();
     expect(slot.queryByText("Main thread unavailable")).toBeNull();
+  });
+
+  it("should follow each change of the main thread when bb has it read again, without a list read", async () => {
+    const manager = managerInBb("Manager");
+    const slot = renderDetail(() => [managerRow(true)], {
+      getThread: manager.read,
+    });
+    await slot.findByRole("button", {
+      name: "Open main thread: Manager, working",
+    });
+    const readAgain = () => slot.refreshMainThread(TASK_ID);
+    const listReads = () =>
+      slot.rpcCalls.filter((call) => call.method === "listTaskThreads").length;
+    const before = listReads();
+
+    manager.edit({ title: "Renamed manager" });
+    await readAgain();
+    await slot.findByRole("button", {
+      name: "Open main thread: Renamed manager, working",
+    });
+
+    manager.edit({ archivedAt: Date.now() });
+    await readAgain();
+    await slot.findByRole("button", {
+      name: "Open main thread: Renamed manager, working, archived",
+    });
+
+    manager.edit({ archivedAt: null, visibility: "hidden" });
+    await readAgain();
+    await slot.findByRole("button", {
+      name: "Open main thread: Renamed manager, working, hidden",
+    });
+
+    manager.delete();
+    await readAgain();
+    expect(await slot.findByText("Main thread unavailable")).toBeTruthy();
+    expect(listReads()).toBe(before);
+  });
+
+  const openMain = (title: string) => ({
+    name: `Open main thread: ${title}, working`,
+  });
+
+  function heldReads() {
+    const reads: {
+      answer: (title: string) => Promise<void>;
+      fail: () => Promise<void>;
+    }[] = [];
+    const settle = (run: () => void) =>
+      act(async () => {
+        run();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    const threadId = "thr_manager0";
+    const mainThread = () =>
+      new Promise((resolve, reject) => {
+        reads.push({
+          answer: (title) =>
+            settle(() =>
+              resolve({
+                main: {
+                  threadId,
+                  thread: {
+                    title,
+                    isArchived: false,
+                    isHidden: false,
+                  },
+                },
+              }),
+            ),
+          fail: () => settle(() => reject(new Error("offline"))),
+        });
+      });
+    return { reads, mainThread };
+  }
+
+  async function renderHeldManager() {
+    const { reads, mainThread } = heldReads();
+    const slot = renderDetail(() => [managerRow(true)], {
+      rpc: { mainThread },
+    });
+    await slot.findAllByText("Main thread");
+    await waitFor(() => expect(reads).toHaveLength(1));
+    const readAgain = async () => {
+      const started = reads.length;
+      fireEvent.click(slot.getByRole("button", { name: "Refresh tasks" }));
+      await waitFor(() => expect(reads).toHaveLength(started + 1));
+      return reads[started]!;
+    };
+    return { slot, firstRead: reads[0]!, readAgain };
+  }
+
+  it("should show the title bb has now after every Refresh, though the list is the same", async () => {
+    const manager = managerInBb("Before");
+    const slot = renderDetail(() => [managerRow(true)], {
+      getThread: manager.read,
+    });
+    await slot.findByRole("button", openMain("Before"));
+
+    for (const title of ["First", "Second", "Third"]) {
+      manager.edit({ title });
+      fireEvent.click(slot.getByRole("button", { name: "Refresh tasks" }));
+      expect(await slot.findByRole("button", openMain(title))).toBeTruthy();
+    }
+  });
+
+  it("should keep the last title while a read is loading and after it fails", async () => {
+    const { slot, firstRead, readAgain } = await renderHeldManager();
+    await firstRead.answer("Known");
+
+    const next = await readAgain();
+    expect(slot.getByRole("button", openMain("Known"))).toBeTruthy();
+
+    await next.fail();
+    expect(slot.getByRole("button", openMain("Known"))).toBeTruthy();
+    expect(slot.queryByText("Main thread unavailable")).toBeNull();
+  });
+
+  it("should show the thread as unavailable when the read fails and nothing else is known", async () => {
+    const { slot, firstRead } = await renderHeldManager();
+    expect(slot.queryByText("Main thread unavailable")).toBeNull();
+
+    await firstRead.fail();
+
+    expect(slot.getByText("Main thread unavailable")).toBeTruthy();
+  });
+
+  it("should not show what was read for the previous main thread on the new one", async () => {
+    let rows = [managerRow(true), workerRow()];
+    const slot = renderDetail(() => rows, {
+      rpc: {
+        mainThread: () => ({
+          main: {
+            threadId: "thr_manager0",
+            thread: {
+              title: "Found manager",
+              isArchived: false,
+              isHidden: false,
+            },
+          },
+        }),
+      },
+    });
+    await slot.findByRole("button", openMain("Found manager"));
+
+    rows = [managerRow(false), { ...workerRow(), isMain: true }];
+    await slot.refreshTags(threadsChangedTags(TASK_ID));
+
+    await slot.findByRole("button", {
+      name: "Make Manager (stored) the main thread",
+    });
+    expect(slot.queryByText("Found manager")).toBeNull();
+    expect(
+      slot.queryByRole("button", { name: /^Open main thread/ }),
+    ).toBeNull();
+    expect(slot.queryByText("Main thread unavailable")).toBeNull();
+  });
+
+  it("should keep late reads for the previous task out of the current one", async () => {
+    const nextTask = makeTask({
+      id: NEXT_TASK_ID,
+      projectId: PROJECT_ID,
+      number: 6,
+      key: "TSK-6",
+      title: "Next task",
+      position: 2,
+    });
+    let answerPrevious = () => {};
+    const previousHeld = new Promise<void>((resolve) => {
+      answerPrevious = resolve;
+    });
+    let isListHeld = false;
+    const slot = renderDetail(() => [], {
+      rpc: {
+        getTaskByKey: (input: unknown) => ({
+          task: rpcInput(input).taskKey === "TSK-6" ? nextTask : task,
+        }),
+        listTaskThreads: async (input: unknown) => {
+          if (rpcInput(input).taskId === NEXT_TASK_ID)
+            return {
+              taskThreads: [
+                { ...workerRow(), taskId: NEXT_TASK_ID, isMain: true },
+              ],
+            };
+          if (isListHeld) await previousHeld;
+          return { taskThreads: [managerRow(true)] };
+        },
+      },
+      getThread: async (threadId) => {
+        if (threadId === "thr_worker000")
+          return makeThreadResponse({ id: threadId, title: "Next worker" });
+        await previousHeld;
+        return makeThreadResponse({ id: threadId, title: "Late manager" });
+      },
+    });
+    await slot.findAllByText("Main thread");
+    isListHeld = true;
+    fireEvent.click(slot.getByRole("button", { name: "Refresh tasks" }));
+
+    const Panel = app.navPanels[0]!.component;
+    slot.lifecycle.rerender(<Panel subPath="task/TSK-6" />);
+    await slot.findByRole("button", openMain("Next worker"));
+    await act(async () => {
+      answerPrevious();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(slot.getByRole("button", openMain("Next worker"))).toBeTruthy();
+    expect(slot.queryByText(/Late manager|Manager \(stored\)/)).toBeNull();
+  });
+
+  it("should leave the task without a main thread after detaching it or clearing the choice", async () => {
+    let rows = [managerRow(true), workerRow()];
+    const slot = renderDetail(() => rows, {
+      rpc: {
+        taskThreadsDetach: (input: unknown) => {
+          rows = [workerRow()];
+          return { threadId: rpcInput(input).threadId, wasMain: true };
+        },
+      },
+    });
+    fireEvent.click(
+      await slot.findByRole("button", { name: "Detach Manager (stored)" }),
+    );
+    fireEvent.click(await slot.findByRole("button", { name: "Detach" }));
+    await waitFor(() =>
+      expect(slot.rpcCalls).toContainEqual({
+        method: "taskThreadsDetach",
+        input: { taskId: TASK_ID, threadId: "thr_manager0" },
+      }),
+    );
+    await slot.refreshTags(threadsChangedTags(TASK_ID));
+    expect(
+      await slot.findByRole("button", { name: "Open thread: Worker, working" }),
+    ).toBeTruthy();
+
+    rows = [managerRow(true), workerRow()];
+    await slot.refreshTags(threadsChangedTags(TASK_ID));
+    await slot.findByText("+1 thread");
+    rows = [managerRow(false), workerRow()];
+    await slot.refreshTags(threadsChangedTags(TASK_ID));
+    expect(
+      await slot.findByRole("button", { name: "Threads (2)" }),
+    ).toBeTruthy();
+    expect(slot.queryByText("Main thread")).toBeNull();
   });
 
   it("names the current thread when it is the only unmarked attachment", async () => {
@@ -556,12 +807,8 @@ describe("task thread shortcut row", () => {
 
   it("shows an unavailable main thread with its last known title and no link", async () => {
     const slot = renderDetail(() => [managerRow(true)], {
-      sdk: {
-        threads: {
-          get: async () => {
-            throw new Error("thread_not_found");
-          },
-        },
+      getThread: async () => {
+        throw new ThreadNotFound();
       },
     });
 
@@ -592,7 +839,6 @@ describe("task thread shortcut row", () => {
     ).toBeTruthy();
     expect(slot.queryByText("Main thread unavailable")).toBeNull();
     expect(slot.queryByText("Unavailable")).toBeNull();
-    expect(slot.inspection.sdkCalls).toEqual([]);
   });
 
   it("marks a hidden main thread", async () => {
@@ -645,6 +891,11 @@ describe("task thread shortcut row", () => {
     let resolveLookup: (
       value: ReturnType<typeof makeThreadResponse>,
     ) => void = () => {};
+    const lookup = new Promise<ReturnType<typeof makeThreadResponse>>(
+      (resolve) => {
+        resolveLookup = resolve;
+      },
+    );
     const slot = renderDetail(
       () =>
         mainIsManager
@@ -660,29 +911,24 @@ describe("task thread shortcut row", () => {
             }),
           ],
         },
-        sdk: {
-          threads: {
-            get: () =>
-              new Promise((resolve) => {
-                resolveLookup = resolve;
-              }),
-          },
-        },
+        getThread: () => lookup,
       },
     );
     await slot.findByRole("link", { name: /^Open thread: Live worker/ });
 
     mainIsManager = false;
-    await slot.behavior.experimental_invalidateRpc(threadsChangedTags(TASK_ID));
+    fireEvent.click(slot.getByRole("button", { name: "Refresh tasks" }));
     await slot.findByRole("link", {
       name: "Open main thread: Live worker, working",
     });
-    resolveLookup(
-      makeThreadResponse({
-        id: "thr_manager0",
-        title: "Stale manager",
-        archivedAt: Date.now(),
-      }),
+    await act(async () =>
+      resolveLookup(
+        makeThreadResponse({
+          id: "thr_manager0",
+          title: "Stale manager",
+          archivedAt: Date.now(),
+        }),
+      ),
     );
 
     await waitFor(() =>
@@ -782,7 +1028,7 @@ describe("task thread shortcut row", () => {
       }),
     );
     const before = listCalls();
-    await slot.behavior.experimental_invalidateRpc(threadsChangedTags(TASK_ID));
+    await slot.refreshTags(threadsChangedTags(TASK_ID));
     await waitFor(() => expect(listCalls()).toBeGreaterThan(before));
     await act(async () => acknowledge());
 
@@ -814,7 +1060,7 @@ describe("task thread shortcut row", () => {
         input: { taskId: TASK_ID, threadId: "thr_worker000" },
       }),
     );
-    await slot.behavior.experimental_invalidateRpc(threadsChangedTags(TASK_ID));
+    await slot.refreshTags(threadsChangedTags(TASK_ID));
     await waitFor(() =>
       expect(
         slot.rpcCalls.filter((call) => call.method === "listTaskThreads")

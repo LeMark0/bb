@@ -91,6 +91,7 @@ import {
   type AcpNativeQuestion,
 } from "../dialect.js";
 import {
+  grokPromptUsageFromResult,
   nextPromptTokenUsage,
   promptUsageFromResult,
 } from "../prompt-usage.js";
@@ -464,7 +465,11 @@ function emitPromptTokenUsage(
   session: AcpThreadSession,
   result: unknown,
 ): void {
-  const usage = promptUsageFromResult(result);
+  const usage =
+    promptUsageFromResult(result) ??
+    (session.dialect.id === "grok"
+      ? grokPromptUsageFromResult(result)
+      : undefined);
   if (usage === undefined) {
     return;
   }
@@ -475,7 +480,10 @@ function emitPromptTokenUsage(
       kind: "usage",
       last,
       total,
-      modelContextWindow: session.model.snapshot().usage?.size ?? null,
+      modelContextWindow:
+        session.model.snapshot().usage?.size ??
+        session.grokContextWindowSize ??
+        null,
     },
   ]);
 }

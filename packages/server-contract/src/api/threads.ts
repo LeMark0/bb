@@ -344,10 +344,14 @@ export const sendMessageRequestSchema = sendMessageRequestFieldsSchema
       });
     }
     if (value.progress === undefined) return;
-    if (value.mode !== "steer-if-active") {
+    if (
+      value.mode !== "steer-if-active" &&
+      value.mode !== "steer-if-supported"
+    ) {
       ctx.addIssue({
         code: "custom",
-        message: 'progress updates use mode "steer-if-active"',
+        message:
+          'progress updates use mode "steer-if-active" or "steer-if-supported"',
         path: ["mode"],
       });
     }

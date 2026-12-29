@@ -1091,7 +1091,7 @@ function TimelineExpandableBodyContent({
   row,
   showAssistantMessageActions,
 }: TimelineExpandableBodyProps) {
-  const { resolveImageViewSrc } = useTimelineRendererStaticContext();
+  const { projectId, resolveImageViewSrc } = useTimelineRendererStaticContext();
   const workspaceRootPath = useThreadTimelineNavigation()?.workspaceRootPath;
 
   switch (row.kind) {
@@ -1135,6 +1135,7 @@ function TimelineExpandableBodyContent({
       }
       return (
         <WorkRowBodyWithPluginRenderer
+          projectId={projectId}
           row={row}
           resolveImageViewSrc={resolveImageViewSrc}
           workspaceRootPath={workspaceRootPath}
@@ -1163,10 +1164,12 @@ function TimelineExpandableBodyContent({
 }
 
 function WorkRowBodyWithPluginRenderer({
+  projectId,
   row,
   resolveImageViewSrc,
   workspaceRootPath,
 }: {
+  projectId: string | undefined;
   row: TimelineViewWorkRow;
   resolveImageViewSrc: ThreadTimelineImageViewSrcResolver | undefined;
   workspaceRootPath: string | undefined;
@@ -1175,12 +1178,13 @@ function WorkRowBodyWithPluginRenderer({
   const original = useCallback(
     () => (
       <WorkRowBody
+        projectId={projectId}
         row={row}
         resolveImageViewSrc={resolveImageViewSrc}
         workspaceRootPath={workspaceRootPath}
       />
     ),
-    [resolveImageViewSrc, row, workspaceRootPath],
+    [projectId, resolveImageViewSrc, row, workspaceRootPath],
   );
   if (slot !== null && isPluginRenderableWorkRow(row)) {
     return (

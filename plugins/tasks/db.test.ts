@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+import { createFakePluginHost } from "@get-bb/plugin/testing";
 import { describe, expect, it, vi } from "vitest";
 import {
   createTasksStore,

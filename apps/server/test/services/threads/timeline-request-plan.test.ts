@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import {
   buildLoadedTimelineState,
@@ -17,14 +18,22 @@ import type {
 import {
   createProject,
   createThread,
-  insertEvents,
-  noopNotifier,
-  upsertHost,
+  getLatestThreadSequence,
   getOwnerUserId,
+  getStoredThreadTimeline,
+  insertEvents,
+  MAX_INLINE_OUTPUT_CHARS,
+  noopNotifier,
+  setExperiments,
+  threads,
+  upsertHost,
 } from "@bb/db";
 import { createMigratedConnection } from "@bb/db/testing";
 import type { DbConnection } from "@bb/db";
+import { readKeptTimelinePage } from "../../../src/services/threads/stored-timeline-pages.js";
+import { createStoredTimelines } from "../../../src/services/threads/stored-timelines.js";
 import { buildThreadTimelineWithProfile } from "../../../src/services/threads/timeline.js";
+import { withTestHarness } from "../../helpers/test-app.js";
 
 const providerThreadId = "provider-root";
 const execution = {
@@ -45,8 +54,10 @@ interface SeedTurn {
   latePlan?: ThreadEventPlanStep[];
 }
 
-function setup(): { db: DbConnection; thread: Thread } {
-  const db = createMigratedConnection();
+function setup(db: DbConnection = createMigratedConnection()): {
+  db: DbConnection;
+  thread: Thread;
+} {
   const host = upsertHost(db, noopNotifier, { name: "test-host" });
   const { project } = createProject(db, noopNotifier, {
     name: "test-project",
@@ -353,6 +364,72 @@ describe("timeline request plans", () => {
         },
       ]);
       db.$client.close();
+    },
+  );
+
+  it.each(["active", "idle"] as const)(
+    "should resend a left-out request from kept rows like a rebuild (%s)",
+    async (status) => {
+      await withTestHarness({}, async (harness) => {
+        const { db, thread: seeded } = setup(harness.db);
+        setExperiments(db, { storedTimeline: true });
+        const latePlan = firstPlan.map((step) => ({
+          ...step,
+          status: "completed" as const,
+        }));
+        seed(db, seeded, [
+          {
+            text: "Steered synthetic request",
+            plan: firstPlan,
+            completed: status === "idle",
+            steers: ["First synthetic steer", "Second synthetic steer"],
+            steerInitiator: "user",
+            latePlan,
+          },
+        ]);
+        const thread = { ...seeded, status };
+        db.update(threads)
+          .set({ status })
+          .where(eq(threads.id, thread.id))
+          .run();
+        const page = {
+          ...options,
+          deferContent: true,
+          maxInlineOutputChars: MAX_INLINE_OUTPUT_CHARS,
+          maxSeq: getLatestThreadSequence(db, { threadId: thread.id }),
+          page: { kind: "latest" as const, segmentLimit: 1 },
+        };
+        const rebuilt = buildThreadTimelineWithProfile(db, thread, page);
+        const readKept = (
+          timelines: ReturnType<typeof createStoredTimelines>,
+        ) =>
+          timelines.answer(thread, (source) =>
+            readKeptTimelinePage(db, thread, page, source),
+          );
+        const followed = createStoredTimelines(harness.deps);
+        const kept = [readKept(followed)];
+        if (status === "idle") {
+          await followed.whenIdle();
+          expect(getStoredThreadTimeline(db, thread.id)?.maxSequence).toBe(
+            page.maxSeq,
+          );
+          kept.push(readKept(createStoredTimelines(harness.deps)));
+        }
+
+        for (const each of kept) {
+          expect(each?.response.rows).toEqual(rebuilt.response.rows);
+          expect(
+            requests(each?.response.timelinePage.olderRowUpdates ?? []),
+          ).toContainEqual({
+            text: "Steered synthetic request",
+            steps: latePlan.map((step) => step.step),
+            turnStatus: status === "idle" ? "completed" : "pending",
+          });
+          expect(each?.response.timelinePage.olderRowUpdates).toEqual(
+            rebuilt.response.timelinePage.olderRowUpdates,
+          );
+        }
+      });
     },
   );
 
