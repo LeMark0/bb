@@ -1,4 +1,5 @@
 import { extractErrorMessage, toRecord } from "@bb/core-ui";
+import type { VoiceLanguage } from "@bb/domain";
 import type { SystemVoiceTranscriptionResponse } from "@bb/server-contract";
 import { apiClient, toRelativeUrl } from "./api-server";
 import { appSurfaceRequestInit } from "./app-surface";
@@ -138,16 +139,25 @@ async function postMultipart<T>(
   );
 }
 
-export async function transcribeVoiceInput(
-  file: File,
-  prompt?: string,
-  signal?: AbortSignal,
-): Promise<SystemVoiceTranscriptionResponse> {
+export async function transcribeVoiceInput({
+  file,
+  language,
+  prompt,
+  signal,
+}: {
+  file: File;
+  language: VoiceLanguage;
+  prompt?: string;
+  signal?: AbortSignal;
+}): Promise<SystemVoiceTranscriptionResponse> {
   const trimmedPrompt = prompt?.trim();
   return postMultipart<SystemVoiceTranscriptionResponse>(
     apiClient.system["voice-transcription"].$url(),
     file,
     signal,
-    trimmedPrompt ? { prompt: trimmedPrompt } : undefined,
+    {
+      ...(trimmedPrompt ? { prompt: trimmedPrompt } : {}),
+      ...(language === "auto" ? {} : { language }),
+    },
   );
 }

@@ -3,10 +3,12 @@
 import { MOBILE_BRIDGE_VERSION } from "@bb/mobile-bridge";
 import { createDeferredPromise } from "@bb/test-helpers";
 import { act, cleanup, renderHook } from "@testing-library/react";
+import { getDefaultStore } from "jotai";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { appToast } from "@/components/ui/app-toast";
 import { useAudioInputDevicePreferenceValue } from "@/lib/audio-input-device-preference";
 import { saveFile } from "@/lib/save-file";
+import { voiceLanguageAtom } from "@/lib/voice-language-preference";
 import { resetNativeShellForTests } from "@/lib/native-shell/native-shell";
 import { useVoiceInput } from "./useVoiceInput";
 
@@ -220,6 +222,39 @@ it("retries in the banner while the composer stays free, and discarding stops th
   expect(signal?.aborted).toBe(true);
   expect(result.current.failedRecordings).toEqual([]);
   expect(onTranscript).not.toHaveBeenCalled();
+});
+
+it("keeps the language chosen when recording started, through a later change and a retry", async () => {
+  const store = getDefaultStore();
+  store.set(voiceLanguageAtom, "ru");
+  const transcribe = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Service unavailable"))
+    .mockResolvedValue("Words");
+  const { result } = renderHook(() =>
+    useVoiceInput({
+      recordingKey: "thread/language",
+      onTranscribe: transcribe,
+      onTranscript: vi.fn(),
+    }),
+  );
+  await act(() => result.current.start());
+  act(() => store.set(voiceLanguageAtom, "en"));
+  vi.advanceTimersByTime(1500);
+  await act(async () => result.current.stop("insert"));
+  const [failed] = result.current.failedRecordings;
+  if (!failed) throw new Error("Missing failed recording");
+  await act(async () => result.current.retry(failed));
+
+  await act(() => result.current.start());
+  vi.advanceTimersByTime(1500);
+  await act(async () => result.current.stop("insert"));
+  act(() => store.set(voiceLanguageAtom, "auto"));
+  expect(transcribe.mock.calls.map(([args]) => args.language)).toEqual([
+    "ru",
+    "ru",
+    "en",
+  ]);
 });
 
 it.each([false, true])(

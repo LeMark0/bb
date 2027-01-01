@@ -6,6 +6,8 @@ import {
   useState,
   type RefObject,
 } from "react";
+import { useAtomValue } from "jotai";
+import type { VoiceLanguage } from "@bb/domain";
 import { getNativeShell } from "@/lib/native-shell/native-shell";
 import {
   startMediaRecorderCapture,
@@ -13,6 +15,7 @@ import {
   type VoiceCapture,
 } from "@/lib/voice-capture";
 import type { VoiceLevels } from "@/lib/voice-levels";
+import { voiceLanguageAtom } from "@/lib/voice-language-preference";
 import { useMicrophoneSignal } from "./useMicrophoneSignal";
 import { useAudioInputDevices } from "./useAudioInputDevices";
 import { appToast } from "@/components/ui/app-toast";
@@ -53,6 +56,7 @@ interface UseVoiceInputOptions {
   ) => void | Promise<void>;
   onTranscribe: (args: {
     file: File;
+    language: VoiceLanguage;
     promptContext?: string;
     signal?: AbortSignal;
   }) => Promise<string>;
@@ -211,6 +215,7 @@ async function runVoiceTranscription(
   try {
     const transcript = await options.onTranscribe({
       file: recording.file,
+      language: recording.language,
       promptContext: recording.promptContext,
       signal,
     });
@@ -230,6 +235,7 @@ async function runVoiceTranscription(
 
 export function useVoiceInput(options: UseVoiceInputOptions) {
   const preferredAudioInputDeviceId = useAudioInputDevicePreferenceValue();
+  const language = useAtomValue(voiceLanguageAtom);
   const {
     devices,
     hasDeviceAccess,
@@ -587,6 +593,7 @@ export function useVoiceInput(options: UseVoiceInputOptions) {
           key: recordingKey,
           file: audioFile,
           promptContext,
+          language,
           delivery: deliveryRef.current,
         },
         { persist: persistRecordings },
@@ -690,6 +697,7 @@ export function useVoiceInput(options: UseVoiceInputOptions) {
       });
   }, [
     isSupported,
+    language,
     options,
     unsupportedReason,
     persistRecordings,
@@ -724,9 +732,10 @@ export function useVoiceInput(options: UseVoiceInputOptions) {
   );
 
   const retry = useCallback(
-    (recording: FailedVoiceRecording) => {
-      const signal = startVoiceRecordingRetry(recording.id);
-      if (!signal) return;
+    ({ id }: Pick<FailedVoiceRecording, "id">) => {
+      const started = startVoiceRecordingRetry(id);
+      if (!started) return;
+      const { recording, signal } = started;
       void runTranscription(recording, signal, undefined).then((result) => {
         if (!finishVoiceRecordingRetry(recording.id, signal)) return;
         return settleTranscription(recording, result, "keep");

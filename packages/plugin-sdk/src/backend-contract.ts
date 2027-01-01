@@ -2306,6 +2306,14 @@ export interface PluginAiTranscribeOptions {
    * services that accept a transcription prompt; `null` when there is none.
    */
   readonly hint: string | null;
+  /**
+   * ISO 639-1 codes of the languages to expect, the main one first, such as
+   * `["ru", "en"]` for Russian with English terms. Empty when the service
+   * should detect the language. When it is not empty, the last line of `hint`
+   * is a sample sentence in the main language for services that read only a
+   * prompt. bb before SDK 0.6.256-cr40.4 does not pass it.
+   */
+  readonly languages: readonly string[];
 }
 
 /**

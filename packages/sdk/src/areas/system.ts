@@ -13,6 +13,7 @@ import type {
   Experiments,
   UiPreferenceKey,
   UiPreferenceValue,
+  VoiceLanguage,
 } from "@bb/domain";
 import type { ProviderUsageResponse } from "@bb/host-daemon-contract";
 import type {
@@ -97,6 +98,8 @@ export type SystemCliCommandStatusResult = SystemCliCommandStatus;
 
 export interface SystemVoiceTranscriptionArgs {
   file: Blob;
+  /** Spoken language; omitted or `auto` detects it. */
+  language?: VoiceLanguage;
   prompt?: string;
   signal?: AbortSignal;
 }
@@ -384,6 +387,7 @@ export function createSystemArea(args: CreateSdkAreaArgs): SystemArea {
       const form = new FormData();
       form.set("file", input.file);
       if (input.prompt !== undefined) form.set("prompt", input.prompt);
+      if (input.language !== undefined) form.set("language", input.language);
       const baseUrl = transport.baseUrl.replace(/\/$/u, "");
       const response = await transport.resolve(
         transport.fetch(`${baseUrl}/api/v1/system/voice-transcription`, {

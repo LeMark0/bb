@@ -40,10 +40,10 @@ export function VoiceInputTextarea({
 
   const voice = useVoiceInput({
     recordingKey: null,
-    onTranscribe: async ({ file, signal }) => {
+    onTranscribe: async ({ file, language, signal }) => {
       if (!mountedRef.current)
         throw new DOMException("Cancelled", "AbortError");
-      const result = await transcribeVoiceInput(file, undefined, signal);
+      const result = await transcribeVoiceInput({ file, language, signal });
       if (!mountedRef.current)
         throw new DOMException("Cancelled", "AbortError");
       return result.text;

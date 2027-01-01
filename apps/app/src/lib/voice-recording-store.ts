@@ -8,6 +8,7 @@ import {
   type UseStore,
 } from "idb-keyval";
 import { z } from "zod";
+import { voiceLanguageSchema, type VoiceLanguage } from "@bb/domain";
 
 export type VoiceDelivery = "insert" | "send";
 
@@ -16,11 +17,12 @@ export interface VoiceRecording {
   key: string;
   file: File;
   promptContext: string | undefined;
+  language: VoiceLanguage;
   delivery: VoiceDelivery;
   createdAt: number;
 }
 
-export interface FailedVoiceRecording extends VoiceRecording {
+export interface FailedVoiceRecording extends Omit<VoiceRecording, "language"> {
   errorMessage: string | null;
   retrying: boolean;
 }
@@ -42,6 +44,7 @@ const storedRecordingSchema = z.object({
   mimeType: z.string(),
   fileName: z.string().min(1),
   promptContext: z.string().nullable(),
+  language: voiceLanguageSchema.catch("auto"),
   delivery: z.enum(["insert", "send"]),
   createdAt: z.number(),
 });
@@ -168,6 +171,7 @@ export function saveVoiceRecording(
         mimeType: saved.file.type,
         fileName: saved.file.name,
         promptContext: saved.promptContext ?? null,
+        language: saved.language,
         delivery: saved.delivery,
         createdAt: saved.createdAt,
       };
@@ -177,14 +181,16 @@ export function saveVoiceRecording(
   return saved;
 }
 
-export function startVoiceRecordingRetry(id: string): AbortSignal | null {
+export function startVoiceRecordingRetry(
+  id: string,
+): { recording: VoiceRecording; signal: AbortSignal } | null {
   const entry = entries.get(id);
   if (!entry || entry.status !== "failed") return null;
   const controller = new AbortController();
   entry.retryController = controller;
   entry.status = "retrying";
   notify(entry.recording.key);
-  return controller.signal;
+  return { recording: entry.recording, signal: controller.signal };
 }
 
 export function finishVoiceRecordingRetry(

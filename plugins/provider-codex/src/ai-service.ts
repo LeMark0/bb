@@ -60,7 +60,7 @@ export function registerCodexAiService(bb: BbPluginApi): void {
       if (last === null) throw new Error("Codex did not answer");
       return textOrThrow(last);
     },
-    async transcribe(audio, { signal, hint }) {
+    async transcribe(audio, { signal, hint, languages = [] }) {
       if (audio.size > TRANSCRIBE_MAX_BYTES) {
         throw new Error(
           `Recordings over ${TRANSCRIBE_MAX_BYTES / (1024 * 1024)} MB are too large to transcribe`,
@@ -78,6 +78,7 @@ export function registerCodexAiService(bb: BbPluginApi): void {
             mimeType: audio.type || "application/octet-stream",
             filename: audio.name || "voice-input",
             hint,
+            languages: [...languages],
             timeoutMs: TRANSCRIBE_TIMEOUT_MS,
           },
           {

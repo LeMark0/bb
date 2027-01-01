@@ -62,7 +62,7 @@ it("returns a transcript when the endpoint responds after 64 seconds", async () 
   const result = service
     .transcribe(
       new File(["synthetic audio"], "note.webm", { type: "audio/webm" }),
-      { signal: new AbortController().signal, hint: null },
+      { signal: new AbortController().signal, hint: null, languages: [] },
     )
     .catch((error: unknown) => error);
   await vi.advanceTimersByTimeAsync(responseMs);

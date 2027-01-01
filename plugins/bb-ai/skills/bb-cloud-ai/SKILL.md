@@ -30,7 +30,9 @@ Automatic skips it, and nothing is sent to getbb.app. It has no settings page.
   registered services by plugin id and service id in lexicographic order, and `off` turns the
   task off. `bb settings ai-services test thread-title` runs a sample.
 - Voice input: without a Codex login, the microphone appears once bb cloud is
-  ready. `bb voice transcribe <file> [--type <mime>]` transcribes a recording.
+  ready. `bb voice transcribe <file> [--type <mime>] [--language <auto|ru|en>]`
+  transcribes a recording. bb cloud has no language setting: `ru` and `en` only
+  add a hint, and it may still pick another language.
   bb cloud takes WebM, Ogg, MP4/M4A, MP3, WAV, FLAC, and AAC up to 10 MB; it
   reads the format from the MIME type, then the file extension, and refuses
   anything else before contacting getbb.app. Each transcription model gets 30

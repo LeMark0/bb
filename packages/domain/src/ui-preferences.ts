@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CORE_PLUGIN_ID, GIT_PLUGIN_ID } from "./plugin-id.js";
+import { voiceLanguageSchema } from "./voice-language.js";
 
 const LEGACY_INFO_SECTION_KEYS: Readonly<Record<string, string>> = {
   childThreads: `${CORE_PLUGIN_ID}/childThreads`,
@@ -80,6 +81,7 @@ export const UI_PREFERENCE_KEYS = [
   "infoPanel.collapsedSections",
   "threadContextCard.pinned",
   "threadContextCard.collapsedSections",
+  "voiceInput.language",
 ] as const;
 export type UiPreferenceKey = (typeof UI_PREFERENCE_KEYS)[number];
 const uiPreferenceKeySchema = z.enum(UI_PREFERENCE_KEYS);
@@ -250,6 +252,11 @@ export const uiPreferenceDefinitions = {
     ]),
     [],
     "Thread Info panel sections that are collapsed, as <pluginId>/<sectionId>: bb--core/childThreads, bb--core/forks and bb--core/threadStorage for bb's own, bb--git/commits and bb--git/uncommitted-changes for the Git plugin's. Legacy bare ids (childThreads, forks, threadStorage, commits, uncommittedChanges) resolve to those keys.",
+  ),
+  "voiceInput.language": defineUiPreference(
+    voiceLanguageSchema,
+    "auto",
+    "Language you dictate in with the app's microphone: auto detects it, ru is Russian with English terms, en is English. bb cloud treats it as a hint and may still pick another language. bb voice transcribe uses its own --language instead.",
   ),
 } as const satisfies Record<UiPreferenceKey, UiPreferenceDefinition>;
 

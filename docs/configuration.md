@@ -576,6 +576,18 @@ subscription login, Codex transcription can be blocked by Cloudflare bot
 protection on some networks; run `codex login --with-api-key` on the primary
 machine or pick another voice service.
 
+`POST /api/v1/system/voice-transcription`, `sdk.system.transcribeVoice` and `bb
+voice transcribe --language` take an optional language: `auto` (the same as
+leaving it out) detects it, `ru` is Russian with English terms, and `en` is
+English. Other values get `400 invalid_request`. A bb server older than this
+feature ignores the language and detects it, without an error. The app's
+microphone uses the `voiceInput.language` UI preference, `auto` by default and
+shared by every window and device on this server; the API, SDK and CLI never
+read it. Codex receives the language as a request field. bb cloud accepts no
+language: bb adds a short fixed sample sentence after the draft context, and bb
+cloud may still pick another language. With any service, English terms can come
+back in Cyrillic.
+
 Open microphone preferences by right-clicking the composer microphone, pressing
 Shift+F10 while it is focused, or clicking the Microphone control in Settings →
 Voice Input; desktop uses an anchored popover and mobile a drawer. Preferences
@@ -1084,6 +1096,7 @@ list|get|set|reset` or `sdk.system.uiPreferences` (see
 | `sidebar.updates.skipped`             | Updates hidden by Skip on the sidebar update card; the button stays hidden until an update outside this list arrives, and `[]` (default) shows it again (Settings → Updates and `bb updates` still list them) |
 | `threadContextCard.pinned`            | `true` (default) keeps a thread pane's thread context card open beside the transcript when the pane is wide enough; `false` opens it only from the header                                                     |
 | `threadContextCard.collapsedSections` | Folded thread context card sections (`<pluginId>/<sectionId>`, or `bb--core/<sectionId>` for bb's own); sections start open and the list is shared by every thread                                            |
+| `voiceInput.language`                 | `auto` (default), `ru` (Russian with English terms) or `en`: the language the app's microphone expects                                                                                                        |
 | `infoPanel.collapsedSections`         | Collapsed thread Info panel sections as `<pluginId>/<sectionId>`, such as `bb--core/forks` or `bb--git/commits`; legacy bare ids still resolve                                                                |
 
 A legacy `__builtin__` thread list selection resolves to the bundled plugin.

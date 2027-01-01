@@ -89,8 +89,30 @@ describe("Codex AI service", () => {
       codex.transcribe(audio, {
         signal: new AbortController().signal,
         hint: null,
+        languages: [],
       }),
     ).rejects.toThrow("Recordings over 20 MB are too large to transcribe");
     expect(codex.calls).toEqual([]);
+  });
+
+  it("passes expected languages to the host and detects when an older bb sends none", async () => {
+    const codex = setup(() => ({ ok: true, text: "Привет" }));
+    const audio = new File(["audio"], "clip.webm", { type: "audio/webm" });
+    const signal = new AbortController().signal;
+
+    await codex.transcribe(audio, {
+      signal,
+      hint: null,
+      languages: ["ru", "en"],
+    });
+    const olderOptions = { signal, hint: null };
+    await expect(
+      Reflect.apply(codex.transcribe, undefined, [audio, olderOptions]),
+    ).resolves.toBe("Привет");
+
+    expect(codex.calls.map((call) => call.input)).toMatchObject([
+      { languages: ["ru", "en"] },
+      { languages: [] },
+    ]);
   });
 });

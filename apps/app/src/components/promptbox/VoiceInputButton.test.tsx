@@ -35,7 +35,7 @@ it.each(["warning", "context menu", "keyboard"])(
           ? "Microphone warning: open voice preferences"
           : "Start voice input",
     });
-    expect(container.querySelectorAll("button")).toHaveLength(1);
+    expect(container.querySelectorAll("button")).toHaveLength(2);
     if (method === "warning") fireEvent.click(mic);
     if (method === "context menu") fireEvent.contextMenu(mic);
     if (method === "keyboard")

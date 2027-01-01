@@ -4139,10 +4139,14 @@ Docs: `backend-cli-agents.md`, [provider-plugin-api.md](provider-plugin-api.md) 
    instead of waiting for the next poll.
 3. **Voice payloads.** `transcribe` receives the whole `File` in process
    (25 MB cap). Decide whether streaming matters for long recordings.
-4. **Automatic order as policy.** Core prioritizes bb cloud, then sorts
+4. **Expected languages.** `transcribe` gets `languages`, and `hint` also ends
+   with a sample sentence when it is not empty. Decide whether services should
+   declare that they read `languages`, so bb can say when a choice is only a
+   hint.
+5. **Automatic order as policy.** Core prioritizes bb cloud, then sorts
    by plugin id and service id, including third-party plugins. Decide whether
    this order and automatic inclusion should become user-editable settings.
-5. **Several services per plugin.** Confirm the id-per-registration shape and
+6. **Several services per plugin.** Confirm the id-per-registration shape and
    the per-plugin id scope (plugin id plus service id).
 
 ## `PluginFileOpenerSource.experimental_hostId` (`@get-bb/plugin-sdk/app`)

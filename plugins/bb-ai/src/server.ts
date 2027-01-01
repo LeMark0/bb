@@ -28,6 +28,7 @@ const USAGE_PATH = "/api/ai/v1/usage";
 const COMPLETE_TIMEOUT_MS = 7_000;
 const TRANSCRIBE_TIMEOUT_MS = 65_000;
 export const TRANSCRIBE_MAX_BYTES = 10 * 1024 * 1024;
+export const HINT_MAX_BYTES = 4 * 1024;
 const ENABLED_KEY = "enabled";
 const BB_CLOUD_OFF_MESSAGE = "bb cloud is off. Turn it on with `bb ai on`.";
 const SIGN_IN_MESSAGE = "Sign in to your bb account";
@@ -74,6 +75,18 @@ export function audioFormat(audio: File): string | null {
   if (byMime !== undefined) return byMime;
   const extension = audio.name.split(".").pop()?.toLowerCase() ?? "";
   return AUDIO_FORMATS_BY_EXTENSION[extension] ?? null;
+}
+
+function fitHintWithSample(hint: string): string {
+  const draft = hint.slice(0, Math.max(0, hint.lastIndexOf("\n")));
+  const bytes = Buffer.from(hint);
+  const gatewayRefusesDraft = Buffer.byteLength(draft) > HINT_MAX_BYTES;
+  return gatewayRefusesDraft || bytes.length <= HINT_MAX_BYTES
+    ? hint
+    : bytes
+        .subarray(-HINT_MAX_BYTES)
+        .toString()
+        .replace(/^\uFFFD+/u, "");
 }
 
 const completeResponseSchema = z.object({
@@ -364,7 +377,12 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     id: BB_AI_SERVICE_ID,
     displayName: "bb cloud",
     complete: (prompt, { signal }) => complete(prompt, signal),
-    transcribe: (audio, { signal, hint }) => transcribe(audio, hint, signal),
+    transcribe: (audio, { signal, hint, languages = [] }) =>
+      transcribe(
+        audio,
+        hint !== null && languages.length > 0 ? fitHintWithSample(hint) : hint,
+        signal,
+      ),
     status,
   });
 
