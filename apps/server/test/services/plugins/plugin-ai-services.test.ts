@@ -127,6 +127,7 @@ describe("bb.experimental_aiServices.register (server)", () => {
         service?.transcribe?.(new File(["a"], "clip.webm"), {
           signal,
           hint: null,
+          languages: [],
         }),
       ).resolves.toBe("heard clip.webm");
       await expect(harness.deps.aiServices.status(ACME_AI)).resolves.toEqual({

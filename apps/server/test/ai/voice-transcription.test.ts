@@ -30,10 +30,12 @@ async function postVoice(
   harness: TestAppHarness,
   file: File,
   prompt?: string,
+  language?: string | File,
 ): Promise<Response> {
   const form = new FormData();
   form.set("file", file);
   if (prompt !== undefined) form.set("prompt", prompt);
+  if (language !== undefined) form.set("language", language);
   return harness.app.request("/api/v1/system/voice-transcription", {
     body: form,
     method: "POST",
@@ -70,11 +72,83 @@ describe("voice transcription", () => {
     });
   });
 
+  it("sends the same request for auto as for an omitted language", async () => {
+    await withTestHarness({}, async (harness) => {
+      const codex = registerCodexVoice(harness, async () => "hi");
+      const draft = "Please review the onboarding flow";
+
+      await postVoice(harness, voiceFile(), draft);
+      await postVoice(harness, voiceFile(), draft, "auto");
+      await postVoice(harness, voiceFile(), undefined, "auto");
+
+      expect(
+        codex.transcribeCalls.map(({ options: { hint, languages } }) => ({
+          hint,
+          languages,
+        })),
+      ).toEqual([
+        { hint: draft, languages: [] },
+        { hint: draft, languages: [] },
+        { hint: null, languages: [] },
+      ]);
+    });
+  });
+
+  it("asks for Russian with English terms and ends the draft context with a Russian sample", async () => {
+    await withTestHarness({}, async (harness) => {
+      const codex = registerCodexVoice(harness, async () => "привет");
+
+      await postVoice(harness, voiceFile(), " Review the flow ", "ru");
+      await postVoice(harness, voiceFile(), undefined, "ru");
+
+      const [withDraft, empty] = codex.transcribeCalls;
+      expect(withDraft?.options.languages).toEqual(["ru", "en"]);
+      expect(withDraft?.options.hint).toMatch(
+        /^Review the flow\n[А-Яа-я].*pull request\.$/u,
+      );
+      expect(withDraft?.options.hint).toBe(
+        `Review the flow\n${empty?.options.hint}`,
+      );
+    });
+  });
+
+  it("asks for English only", async () => {
+    await withTestHarness({}, async (harness) => {
+      const codex = registerCodexVoice(harness, async () => "hi");
+      await postVoice(harness, voiceFile(), "Проверь это", "en");
+      expect(codex.transcribeCalls[0]?.options.languages).toEqual(["en"]);
+      expect(codex.transcribeCalls[0]?.options.hint).toMatch(
+        /^Проверь это\n[\x20-\x7e]+$/u,
+      );
+    });
+  });
+
+  it("rejects an unknown language before calling a service", async () => {
+    await withTestHarness({}, async (harness) => {
+      const codex = registerCodexVoice(harness, async () => "unused");
+      for (const language of ["de", "", voiceFile()]) {
+        const response = await postVoice(
+          harness,
+          voiceFile(),
+          undefined,
+          language,
+        );
+        expect(response.status).toBe(400);
+        await expect(response.json()).resolves.toMatchObject({
+          code: "invalid_request",
+          message: "language must be one of auto, ru, en",
+        });
+      }
+      expect(codex.transcribeCalls).toHaveLength(0);
+    });
+  });
+
   it("maps outcomes to API errors", async () => {
     await withTestHarness({}, async (harness) => {
       await expect(
         transcribeVoiceInput(harness.deps, {
           file: voiceFile(),
+          language: "auto",
           signal: new AbortController().signal,
         }),
       ).rejects.toMatchObject({
@@ -88,6 +162,7 @@ describe("voice transcription", () => {
       await expect(
         transcribeVoiceInput(harness.deps, {
           file: voiceFile(),
+          language: "auto",
           signal: new AbortController().signal,
         }),
       ).rejects.toMatchObject({
@@ -99,6 +174,7 @@ describe("voice transcription", () => {
       await expect(
         transcribeVoiceInput(harness.deps, {
           file: voiceFile(),
+          language: "auto",
           signal: new AbortController().signal,
         }),
       ).rejects.toMatchObject({ status: 501 });
@@ -121,6 +197,7 @@ describe("voice transcription", () => {
 
       const pending = transcribeVoiceInput(harness.deps, {
         file: voiceFile(),
+        language: "auto",
         signal: controller.signal,
       });
       await vi.waitFor(() => expect(serviceSignal).toBeDefined());

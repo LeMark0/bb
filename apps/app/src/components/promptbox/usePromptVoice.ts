@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
+import type { VoiceLanguage } from "@bb/domain";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { transcribeVoiceInput } from "@/lib/api";
 import type { VoiceDelivery } from "@/lib/voice-recording-store";
@@ -10,14 +11,21 @@ import {
 
 async function requestVoiceTranscription({
   file,
+  language,
   promptContext,
   signal,
 }: {
   file: File;
+  language: VoiceLanguage;
   promptContext?: string;
   signal?: AbortSignal;
 }): Promise<string> {
-  const transcription = await transcribeVoiceInput(file, promptContext, signal);
+  const transcription = await transcribeVoiceInput({
+    file,
+    language,
+    prompt: promptContext,
+    signal,
+  });
   return transcription.text;
 }
 

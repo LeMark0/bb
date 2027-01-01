@@ -424,6 +424,7 @@ Returns: `{ ok: true; pluginId: string; serviceId: string; displayName: string; 
 ```ts
 {
   file: unknown;
+  language?: "auto" | "en" | "ru";
   prompt?: string;
 }
 ```
@@ -702,6 +703,7 @@ Returns: `{ currentCommit: string | null; installKind: "source" | "desktop" | "n
 ```ts
 {
   file: unknown;
+  language?: "auto" | "en" | "ru";
   prompt?: string;
 }
 ```

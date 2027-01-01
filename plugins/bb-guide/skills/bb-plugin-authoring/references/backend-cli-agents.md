@@ -346,8 +346,8 @@ bb.experimental_aiServices.register({
     const body = await response.json();
     return body.choices[0].message.content;
   },
-  transcribe: async (audio, { signal, hint }) =>
-    transcribeWithAcme(audio, hint, signal),
+  transcribe: async (audio, { signal, hint, languages = [] }) =>
+    transcribeWithAcme(audio, hint, languages, signal),
   status: async () =>
     apiKey ? { ready: true } : { ready: false, message: "Add an API key" },
 });
@@ -356,8 +356,12 @@ bb.experimental_aiServices.register({
 - `complete(prompt, { signal })` returns the model's text. bb writes the
   prompt and cleans the reply (think blocks, quotes, labels, extra lines), so
   return the text as-is. Declared services appear for titles and commits.
-- `transcribe(audio: File, { signal, hint })` returns a transcript. `hint` is
-  vocabulary text or `null`. Declared services appear for voice input.
+- `transcribe(audio: File, { signal, hint, languages })` returns a transcript.
+  `hint` is vocabulary text or `null`. `languages` lists the ISO 639-1 codes to
+  expect, main one first (`["ru", "en"]` is Russian with English terms), and is
+  empty when the service should detect the language. Older bb versions do not
+  pass it, so default it to `[]`. Declared services appear
+  for voice input.
 - `status()` is optional. Its message shows beside the service in the picker.
   A service that is not ready is skipped by Automatic and hides the
   microphone. bb caches the result for about 10 seconds.

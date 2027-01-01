@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { useAtomValue } from "jotai";
 import { Button } from "@bb/shared-ui/button";
 import { ActivityMotion } from "@bb/shared-ui/activity-motion";
 import { Icon } from "@bb/shared-ui/icon";
@@ -8,6 +9,7 @@ import {
   SettingsSection,
   SettingsWithControl,
 } from "@bb/shared-ui/settings-section";
+import { DropdownMenu, DropdownMenuContent } from "@bb/shared-ui/dropdown-menu";
 import {
   useAudioInputDevices,
   type AudioInputDeviceOption,
@@ -16,9 +18,22 @@ import {
   useAudioInputDevicePreferenceValue,
   type PreferredAudioInputDeviceId,
 } from "@/lib/audio-input-device-preference";
+import {
+  VOICE_LANGUAGE_HINT,
+  VOICE_LANGUAGE_LABEL,
+  voiceLanguageAtom,
+  voiceLanguageOption,
+} from "@/lib/voice-language-preference";
 import { MicrophonePreferencesSplit } from "@/components/promptbox/MicrophonePreferencesSplit";
 import { MicrophonePreferencesPopoverContent } from "@/components/promptbox/MicrophonePreferencesPopoverContent";
-import { SETTINGS_DROPDOWN_TRIGGER_CLASS } from "./settings-dropdown";
+import {
+  VoiceLanguageMenuItems,
+  VoiceLanguageMenuTrigger,
+} from "@/components/promptbox/VoiceLanguageMenu";
+import {
+  SETTINGS_DROPDOWN_CONTENT_CLASS,
+  SETTINGS_DROPDOWN_TRIGGER_CLASS,
+} from "./settings-dropdown";
 
 interface VoiceInputSettingsSectionContentProps {
   devices: readonly AudioInputDeviceOption[];
@@ -144,53 +159,95 @@ export function VoiceInputSettingsSectionContent({
         </Tooltip>
       }
     >
-      <SettingsWithControl
-        label={MICROPHONE_SETTING_LABEL}
-        description={microphoneSettingDescription({
-          onRequestAccess: () => onRefresh(true),
-          devices,
-          errorMessage,
-          isLoading,
-          isSupported,
-          preferredDeviceId,
-        })}
-      >
-        <Popover
-          open={preferencesOpen}
-          onOpenChange={(open) => {
-            setPreferencesOpen(open);
-            onRefresh(false);
-          }}
+      <div className="space-y-5">
+        <SettingsWithControl
+          label={MICROPHONE_SETTING_LABEL}
+          description={microphoneSettingDescription({
+            onRequestAccess: () => onRefresh(true),
+            devices,
+            errorMessage,
+            isLoading,
+            isSupported,
+            preferredDeviceId,
+          })}
         >
-          <PopoverTrigger asChild>
-            <Button
-              variant="outline"
-              size="sm"
-              className={SETTINGS_DROPDOWN_TRIGGER_CLASS}
-              {...MicrophonePreferencesSplit.intentProps}
-              aria-label={MICROPHONE_SETTING_LABEL}
-              disabled={!isSupported}
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <Icon name="Mic" className="size-3.5 shrink-0" />
-                <span className="min-w-0 truncate">{triggerLabel}</span>
-              </span>
-              <Icon
-                name="ChevronDown"
-                className="size-3.5 text-muted-foreground"
-              />
-            </Button>
-          </PopoverTrigger>
-          <MicrophonePreferencesPopoverContent
+          <Popover
             open={preferencesOpen}
-            onClose={() => setPreferencesOpen(false)}
-            warning={null}
-            align="end"
-            side="bottom"
-          />
-        </Popover>
-      </SettingsWithControl>
+            onOpenChange={(open) => {
+              setPreferencesOpen(open);
+              onRefresh(false);
+            }}
+          >
+            <PopoverTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                className={SETTINGS_DROPDOWN_TRIGGER_CLASS}
+                {...MicrophonePreferencesSplit.intentProps}
+                aria-label={MICROPHONE_SETTING_LABEL}
+                disabled={!isSupported}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <Icon name="Mic" className="size-3.5 shrink-0" />
+                  <span className="min-w-0 truncate">{triggerLabel}</span>
+                </span>
+                <Icon
+                  name="ChevronDown"
+                  className="size-3.5 text-muted-foreground"
+                />
+              </Button>
+            </PopoverTrigger>
+            <MicrophonePreferencesPopoverContent
+              open={preferencesOpen}
+              onClose={() => setPreferencesOpen(false)}
+              warning={null}
+              align="end"
+              side="bottom"
+            />
+          </Popover>
+        </SettingsWithControl>
+        <VoiceLanguageSetting />
+      </div>
     </SettingsSection>
+  );
+}
+
+function VoiceLanguageSetting() {
+  const language = useAtomValue(voiceLanguageAtom);
+
+  return (
+    <SettingsWithControl
+      label={VOICE_LANGUAGE_LABEL}
+      description={
+        <span className="text-foreground">{VOICE_LANGUAGE_HINT}</span>
+      }
+    >
+      <DropdownMenu>
+        <VoiceLanguageMenuTrigger asChild>
+          <Button
+            variant="outline"
+            size="sm"
+            className={SETTINGS_DROPDOWN_TRIGGER_CLASS}
+            aria-label={VOICE_LANGUAGE_LABEL}
+          >
+            <span className="min-w-0 truncate">
+              {voiceLanguageOption(language).title}
+            </span>
+            <Icon
+              name="ChevronDown"
+              className="size-3.5 text-muted-foreground"
+            />
+          </Button>
+        </VoiceLanguageMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          className={SETTINGS_DROPDOWN_CONTENT_CLASS}
+          mobileTitle={VOICE_LANGUAGE_LABEL}
+        >
+          <VoiceLanguageMenuItems />
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </SettingsWithControl>
   );
 }
 

@@ -766,6 +766,27 @@ describe("@bb/sdk", () => {
     ).rejects.toThrow("Audio file must not be empty");
   });
 
+  it("sends a voice language only when the caller names one", async () => {
+    const languages: (FormDataEntryValue | null)[] = [];
+    const sdk = createBbSdk({
+      transport: createHttpTransport({
+        baseUrl: "http://bb.test",
+        fetch: async (_input, init) => {
+          if (!(init?.body instanceof FormData)) throw new Error("No form");
+          languages.push(init.body.get("language"));
+          return jsonResponse({ body: { text: "ok" } });
+        },
+        runtime: "node",
+      }),
+    });
+    const file = new Blob(["audio"]);
+
+    await sdk.system.transcribeVoice({ file });
+    await sdk.system.transcribeVoice({ file, language: "ru" });
+
+    expect(languages).toEqual([null, "ru"]);
+  });
+
   it("routes project file APIs and returns portable text/binary DTOs", async () => {
     const requests: CapturedRequest[] = [];
     const responses = [

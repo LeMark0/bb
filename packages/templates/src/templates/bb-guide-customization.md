@@ -455,8 +455,9 @@ Sidebar width and open state are per window and stay local to the browser.
 Host files and voice transcription
 
 bb file read|write|list|paths|mkdir|move|remove ...
-bb voice transcribe <audio-file> [--type <mime>] [--prompt <context>]
---type defaults to audio/webm
+bb voice transcribe <audio-file> [--type <mime>] [--language <auto|ru|en>]
+  [--prompt <context>]
+--type defaults to audio/webm, --language to auto
 
 `bb file` supports `--host` for remote machines and `--root` on mutating
 commands to confine access beneath an absolute directory. `bb file write`
@@ -477,7 +478,21 @@ checkouts (macOS and Linux only).
 Voice transcription uses the Voice input service chosen with
 `bb settings ai-services set voice <automatic|off|service-id>`. bb accepts
 recordings up to 25 MB, and each service may set a lower limit; Codex takes up
-to 20 MB. These limits apply to the app, SDK, and CLI. The app's microphone
+to 20 MB. These limits apply to the app, SDK, and CLI.
+
+`--language ru` expects Russian with English terms, `en` expects English, and
+`auto` detects the language. The app's microphone has its own saved choice:
+
+bb settings ui get voiceInput.language
+bb settings ui set voiceInput.language ru
+bb settings ui reset voiceInput.language
+
+`bb voice transcribe` and the SDK ignore that choice; pass `--language` or
+`language`. Codex receives the language as a request field. bb cloud gets only
+a hint and may still pick another language. A server older than this feature
+ignores the language without an error.
+
+The app's input device
 choice is per browser and has no `bb` command. Right-click the composer
 microphone, press Shift+F10, or click the Microphone control in Settings →
 Voice Input to open preferences in a desktop popover or mobile drawer.

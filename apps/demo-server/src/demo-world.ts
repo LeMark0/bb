@@ -228,6 +228,7 @@ function createUiPreferences(): UiPreferenceEntries {
     "threadContextCard.collapsedSections": uiPreferenceEntry(
       "threadContextCard.collapsedSections",
     ),
+    "voiceInput.language": uiPreferenceEntry("voiceInput.language"),
   };
 }
 

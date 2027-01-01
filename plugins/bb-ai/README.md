@@ -22,6 +22,11 @@ any account state other than `signed-in` counts as signed out.
   `timeoutMs: 10000`, and refuses recordings over 10 MB or in formats
   OpenRouter does not take. Both refuse without contacting getbb.app while bb
   cloud is off, signed out, or out of budget. Gateway errors become rejections.
+- The gateway takes no language. When the caller names `languages`, bb ends the
+  hint with a sample sentence on its own line. If the sample alone pushes the
+  hint over the gateway's 4 KB limit, the plugin drops text from the start of
+  the draft. A draft that is over the limit by itself goes unchanged and the
+  gateway refuses it, as it does without a language.
 - A `402 budget_exhausted` answer marks the service not ready until its
   `resetsAt` for that account only (API origin plus user id), so Automatic
   skips it; signing in to another account is unaffected. An answer that arrives

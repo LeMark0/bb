@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import "fake-indexeddb/auto";
-import { clear, createStore, keys } from "idb-keyval";
+import { clear, createStore, keys, set } from "idb-keyval";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -27,6 +27,7 @@ it("restores a recording that never finished transcribing after a reload", async
       key: "thread/thr_1",
       file: recordingFile("spoken audio"),
       promptContext: "earlier text",
+      language: "ru",
       delivery: "send",
     },
     { persist: true },
@@ -36,6 +37,7 @@ it("restores a recording that never finished transcribing after a reload", async
       key: "thread/thr_2",
       file: recordingFile("other audio"),
       promptContext: undefined,
+      language: "auto",
       delivery: "insert",
     },
     { persist: true },
@@ -60,6 +62,38 @@ it("restores a recording that never finished transcribing after a reload", async
   expect(restored?.file.name).toBe("recording.webm");
   expect(restored?.file.type).toBe("audio/webm");
   expect(await restored?.file.text()).toBe("spoken audio");
+  expect(
+    after.startVoiceRecordingRetry(restored?.id ?? "")?.recording.language,
+  ).toBe("ru");
+});
+
+it.each([
+  ["saved before the language choice existed", {}],
+  ["saved by a newer build with a language this one lacks", { language: "de" }],
+])("keeps a recording %s and retries it as auto", async (_name, extra) => {
+  await set(
+    ["thread/thr_1", "old"],
+    {
+      id: "old",
+      key: "thread/thr_1",
+      audio: await recordingFile("old audio").arrayBuffer(),
+      mimeType: "audio/webm",
+      fileName: "recording.webm",
+      promptContext: null,
+      delivery: "insert",
+      createdAt: 1,
+      ...extra,
+    },
+    recordingsDatabase,
+  );
+  const store = await loadFreshStore();
+  const { result } = renderHook(() =>
+    store.useFailedVoiceRecordings("thread/thr_1"),
+  );
+  await waitFor(() => expect(result.current).toHaveLength(1));
+  expect(store.startVoiceRecordingRetry("old")?.recording.language).toBe(
+    "auto",
+  );
 });
 
 it("leaves nothing stored once recordings are deleted, even before their saves finish", async () => {
@@ -69,6 +103,7 @@ it("leaves nothing stored once recordings are deleted, even before their saves f
       key: "thread/thr_1",
       file: recordingFile("transcribed audio"),
       promptContext: undefined,
+      language: "auto",
       delivery: "insert",
     },
     { persist: true },
@@ -79,6 +114,7 @@ it("leaves nothing stored once recordings are deleted, even before their saves f
       key: "thread/thr_1",
       file: recordingFile("discarded audio"),
       promptContext: undefined,
+      language: "auto",
       delivery: "insert",
     },
     { persist: true },

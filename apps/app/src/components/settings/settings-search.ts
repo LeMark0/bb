@@ -103,6 +103,10 @@ export const SETTINGS_SEARCH_INDEX: Record<
         keywords: ["voice input", "audio", "dictation", "speech"],
       },
       {
+        title: "Dictation language",
+        keywords: ["voice input", "transcription", "russian", "english"],
+      },
+      {
         title: "Streamer mode",
         keywords: ["privacy", "screen share", "hide models"],
       },

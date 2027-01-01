@@ -41,6 +41,7 @@ export const codexAiTranscribeInputSchema = z
     mimeType: z.string().min(1),
     filename: z.string().min(1),
     hint: z.string().nullable(),
+    languages: z.array(z.string().min(1)),
     timeoutMs: z.number().int().positive(),
   })
   .strict();

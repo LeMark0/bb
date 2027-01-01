@@ -37,6 +37,8 @@ import {
   isBuiltInThemeId,
   PERSONAL_PROJECT_ID,
   resolveCodeTheme,
+  VOICE_LANGUAGES,
+  voiceLanguageSchema,
   type AppKeybindingOverrides,
   type AppTheme,
 } from "@bb/domain";
@@ -725,9 +727,20 @@ export function registerSystemRoutes(
     if (!(file instanceof File)) {
       throw new ApiError(400, "invalid_request", "Audio file is required");
     }
+    const language = voiceLanguageSchema.safeParse(
+      formData.get("language") ?? "auto",
+    );
+    if (!language.success) {
+      throw new ApiError(
+        400,
+        "invalid_request",
+        `language must be one of ${VOICE_LANGUAGES.join(", ")}`,
+      );
+    }
     return context.json({
       text: await transcribeVoiceInput(deps, {
         file,
+        language: language.data,
         prompt:
           typeof formData.get("prompt") === "string"
             ? String(formData.get("prompt"))

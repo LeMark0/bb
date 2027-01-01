@@ -716,6 +716,7 @@ describe("Codex ChatGPT client", () => {
         mimeType: "audio/webm",
         filename: "prompt.webm",
         hint: null,
+        languages: [],
         timeoutMs: 30000,
       },
       new AbortController().signal,
@@ -766,6 +767,7 @@ describe("Codex ChatGPT client", () => {
           mimeType: "audio/webm",
           filename: "prompt.webm",
           hint: null,
+          languages: [],
           timeoutMs: 30000,
         },
         new AbortController().signal,
@@ -812,6 +814,7 @@ describe("Codex ChatGPT client", () => {
           mimeType: "audio/webm",
           filename: "prompt.webm",
           hint: null,
+          languages: [],
           timeoutMs: 30000,
         },
         new AbortController().signal,
@@ -843,6 +846,7 @@ describe("Codex ChatGPT client", () => {
         mimeType: "audio/webm",
         filename: "prompt.webm",
         hint: "context",
+        languages: [],
         timeoutMs: 30000,
       },
       new AbortController().signal,
@@ -857,6 +861,56 @@ describe("Codex ChatGPT client", () => {
     const body = formDataBodyFromInit(init);
     expect(body.get("model")).toBe("gpt-4o-mini-transcribe");
     expect(body.get("prompt")).toBe("context");
+  });
+
+  it("names expected languages in the field each endpoint reads", async () => {
+    const homeDir = await makeTempHome();
+    const fetchMock = setupFetchMock();
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify({ text: "ok" }), { status: 200 }),
+    );
+    const sentFields = async (languages: string[]) => {
+      await transcribeCodexVoice(
+        {
+          model: "gpt-transcribe",
+          audioBase64: Buffer.from("audio").toString("base64"),
+          mimeType: "audio/webm",
+          filename: "prompt.webm",
+          hint: null,
+          languages,
+          timeoutMs: 30000,
+        },
+        new AbortController().signal,
+      );
+      const body = formDataBodyFromInit(
+        requiredFetchCall(fetchMock, fetchMock.mock.calls.length - 1)[1],
+      );
+      return {
+        language: body.getAll("language"),
+        languages: body.getAll("languages[]"),
+      };
+    };
+
+    await writeCodexAuth({
+      homeDir,
+      accessToken: createAccessToken({
+        accountId: "account-123",
+        expSeconds: Math.floor(Date.now() / 1000) + 3600,
+      }),
+      refreshToken: "refresh-token",
+    });
+    expect(await sentFields(["ru", "en"])).toEqual({
+      language: ["ru"],
+      languages: [],
+    });
+    expect(await sentFields([])).toEqual({ language: [], languages: [] });
+
+    await writeCodexApiKeyAuth({ homeDir, apiKey: "sk-codex-api-key" });
+    expect(await sentFields(["ru", "en"])).toEqual({
+      language: [],
+      languages: ["ru", "en"],
+    });
+    expect(await sentFields([])).toEqual({ language: [], languages: [] });
   });
 
   it("reports ChatGPT transcription rate limits with the nested provider message", async () => {
@@ -893,6 +947,7 @@ describe("Codex ChatGPT client", () => {
           mimeType: "audio/webm",
           filename: "prompt.webm",
           hint: null,
+          languages: [],
           timeoutMs: 30000,
         },
         new AbortController().signal,
@@ -930,6 +985,7 @@ describe("Codex ChatGPT client", () => {
           mimeType: "audio/webm",
           filename: "prompt.webm",
           hint: null,
+          languages: [],
           timeoutMs: 30000,
         },
         new AbortController().signal,

@@ -806,6 +806,25 @@ function buildTranscriptionFormData(command: VoiceTranscribeCommand): FormData {
   return formData;
 }
 
+function buildChatGptTranscriptionFormData(
+  command: VoiceTranscribeCommand,
+): FormData {
+  const formData = buildTranscriptionFormData(command);
+  const [language] = command.languages;
+  if (language !== undefined) formData.set("language", language);
+  return formData;
+}
+
+function buildOpenAiTranscriptionFormData(
+  command: VoiceTranscribeCommand,
+): FormData {
+  const formData = buildTranscriptionFormData(command);
+  for (const language of command.languages) {
+    formData.append("languages[]", language);
+  }
+  return formData;
+}
+
 function parseTranscriptionText(value: JsonValue): string {
   const object = toJsonObject(value);
   const text = object ? optionalString(object.text) : null;
@@ -842,7 +861,7 @@ async function fetchChatGptTranscription(
         init: (headers) => ({
           method: "POST",
           headers: createChatGptTranscriptionHeaders(args.auth, headers),
-          body: buildTranscriptionFormData(args.command),
+          body: buildChatGptTranscriptionFormData(args.command),
           signal,
         }),
       }),
@@ -858,7 +877,7 @@ async function fetchOpenAiTranscription(
       fetch(OPENAI_TRANSCRIBE_URL, {
         method: "POST",
         headers: createOpenAiHeaders(args.auth),
-        body: buildTranscriptionFormData(args.command),
+        body: buildOpenAiTranscriptionFormData(args.command),
         signal,
       }),
   });

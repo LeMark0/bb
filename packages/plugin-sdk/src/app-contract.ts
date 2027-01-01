@@ -3924,7 +3924,7 @@ export type ExperimentalComposerMenuEntryProps =
       onSelected?(selection: ExperimentalComposerMenuSelection): void;
     };
 
-/** Props of `experimental_VoiceInputButton`: bb's button with a microphone warning tooltip. */
+/** Props of `experimental_VoiceInputButton`: bb's button with a microphone warning tooltip and the dictation language control. */
 export interface ExperimentalVoiceInputButtonProps extends ComponentPropsWithRef<"button"> {
   warning: string | null;
   variant?:

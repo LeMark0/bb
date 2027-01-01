@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
-import plugin, { TRANSCRIBE_MAX_BYTES, audioFormat } from "./server.js";
+import { z } from "zod";
+import plugin, {
+  HINT_MAX_BYTES,
+  TRANSCRIBE_MAX_BYTES,
+  audioFormat,
+} from "./server.js";
 
 function signedIn(userId: string, baseUrl = "https://getbb.app") {
   return {
@@ -402,7 +407,11 @@ describe("bb cloud voice input", () => {
       fetch: () => TRANSCRIBED,
     });
     await expect(
-      transcribe(recording(4), { signal, hint: "useVoiceInput" }),
+      transcribe(recording(4), {
+        signal,
+        hint: "useVoiceInput",
+        languages: [],
+      }),
     ).resolves.toBe("rename the voice hook");
     expect(fetchCalls).toEqual([
       {
@@ -419,10 +428,43 @@ describe("bb cloud voice input", () => {
     ]);
   });
 
+  async function sentHint(hint: string, languages: string[]) {
+    const { transcribe, fetchCalls } = await setup({
+      fetch: () => TRANSCRIBED,
+    });
+    await transcribe(recording(4), { signal, hint, languages });
+    return z.object({ hint: z.string() }).parse(fetchCalls[0]?.body).hint;
+  }
+
+  it("drops the start of a draft to fit the language sample under the gateway limit", async () => {
+    const draft = "я".repeat(HINT_MAX_BYTES / 2);
+    const sent = await sentHint(`${draft}\nОткрой pull request.`, ["ru", "en"]);
+    expect(Buffer.byteLength(sent)).toBeLessThanOrEqual(HINT_MAX_BYTES);
+    expect(sent).toMatch(/^я+\nОткрой pull request\.$/u);
+  });
+
+  it("leaves a draft the gateway refuses whole, so none of it goes further", async () => {
+    const draft = "я".repeat(HINT_MAX_BYTES / 2 + 1);
+    const withSample = `${draft}\nОткрой pull request.`;
+    expect(await sentHint(withSample, ["ru", "en"])).toBe(withSample);
+    expect(await sentHint(draft, [])).toBe(draft);
+  });
+
+  it("detects the language when an older bb sends no languages", async () => {
+    const { transcribe, fetchCalls } = await setup({
+      fetch: () => TRANSCRIBED,
+    });
+    const olderOptions = { signal, hint: "useVoiceInput" };
+    await expect(
+      Reflect.apply(transcribe, undefined, [recording(4), olderOptions]),
+    ).resolves.toBe("rename the voice hook");
+    expect(fetchCalls[0]?.body).toMatchObject({ hint: "useVoiceInput" });
+  });
+
   it("refuses without sending while off, too large, or in an unknown format", async () => {
     const off = await setup({ enabled: false, fetch: () => TRANSCRIBED });
     await expect(
-      off.transcribe(recording(4), { signal, hint: null }),
+      off.transcribe(recording(4), { signal, hint: null, languages: [] }),
     ).rejects.toThrow(BB_CLOUD_OFF_MESSAGE);
     expect(off.fetchCalls).toEqual([]);
 
@@ -430,12 +472,17 @@ describe("bb cloud voice input", () => {
       fetch: () => TRANSCRIBED,
     });
     await expect(
-      transcribe(recording(TRANSCRIBE_MAX_BYTES + 1), { signal, hint: null }),
+      transcribe(recording(TRANSCRIBE_MAX_BYTES + 1), {
+        signal,
+        hint: null,
+        languages: [],
+      }),
     ).rejects.toThrow("Recordings over 10 MB are too large for bb cloud");
     await expect(
       transcribe(recording(4, "audio/x-matroska", "clip.mkv"), {
         signal,
         hint: null,
+        languages: [],
       }),
     ).rejects.toThrow("bb cloud can't transcribe audio/x-matroska audio");
     expect(fetchCalls).toEqual([]);
@@ -444,7 +491,7 @@ describe("bb cloud voice input", () => {
   it("marks the budget used up from a transcription answer too", async () => {
     const { transcribe, status } = await setup({ fetch: () => EXHAUSTED });
     await expect(
-      transcribe(recording(4), { signal, hint: null }),
+      transcribe(recording(4), { signal, hint: null, languages: [] }),
     ).rejects.toThrow("Today's bb cloud limit is used up");
     await expect(status()).resolves.toEqual({
       ready: false,
